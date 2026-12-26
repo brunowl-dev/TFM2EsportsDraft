@@ -138,7 +138,7 @@ namespace TFM2DraftPicker
                 using (var b = new SolidBrush(Color.FromArgb(70, 255, 255, 255))) g.FillEllipse(b, s == 0 ? 830 : 1014, top + 44, 76, 76);
                 Write(g, tags[s], "title", 42, white, s == 0 ? 778 : 962, top + 134, 180, 52);
             }
-            if (logo != null) g.DrawImage(logo, 928, top + 126, 64, 64);
+            if (logo != null) g.DrawImage(logo, 928, top + 52, 64, 64);
             Fill(g, Color.FromArgb(50, 255, 255, 255), 830, top + 204, 260, 2);
             Write(g, "PICK PHASE", "title", 24, C("red"), 820, top + 208, 280, 34);
             Fill(g, Theme["line"] == "side" ? C("red") : C("line"), 300, top - 6, 1320, 6);

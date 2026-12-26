@@ -207,9 +207,9 @@ fn board_source() -> String {
             t = ["<<", ">>"][s],
         );
     }
-    // Entre as duas siglas. O visual padrão não é de nenhuma liga.
+    // Entre as logos dos times. O visual padrão não é de nenhuma liga.
     if th.id != "broadcast" {
-        src += &format!(r##"#logo:image {{ x: 928px; y: 126px; width: 64px; height: 64px; source: "asset/{MOD_ID}/ui/logo_{}"; color: #ffffffff; ignore_event: true; }} "##, th.id);
+        src += &format!(r##"#logo:image {{ x: 928px; y: 52px; width: 64px; height: 64px; source: "asset/{MOD_ID}/ui/logo_{}"; color: #ffffffff; ignore_event: true; }} "##, th.id);
     }
     src += &format!(
         r##"#timer:color {{ y: -5px; width: 0px; height: 5px; color: #ffffffff; visible: false; ignore_event: true; }}
@@ -237,8 +237,10 @@ pub fn build(ctx: &mut StableClient<'_>) {
     // Placar da série no meio (x de 800 a 1120).
     let label = |size: u32| format!("size: {size}; color: {TEXT}; align_x: Center; align_y: Center; {}", font(th.font));
     set(ctx, "main.bottom.matchup", &format!("y: 8px; width: 310px; height: 30px; {}", label(16)));
-    set(ctx, "main.bottom.vs", "y: 70px;");
-    set(ctx, "main.bottom.need_win", &format!("y: 98px; {}", label(16)));
+    // A logo da liga ocupa o lugar das espadas, e o "Bo1" desce para o meio das siglas.
+    let (vs, need_win) = if th.id == "broadcast" { (70.0, 98.0) } else { (AWAY, 148.0) };
+    set(ctx, "main.bottom.vs", &format!("y: {vs}px;"));
+    set(ctx, "main.bottom.need_win", &format!("y: {need_win}px; {}", label(16)));
     for (s, side) in SIDES.iter().enumerate() {
         // Os nós do lado vermelho são ancorados à direita: o x dele é o do azul, negativo.
         let k = if s == 0 { 1.0 } else { -1.0 };
