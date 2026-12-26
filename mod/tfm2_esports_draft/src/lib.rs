@@ -70,7 +70,7 @@ struct Splash {
     card: usize,
     champ: String,
     art: String,
-    /// No futuro enquanto a cartinha do jogo não pousa.
+    /// No futuro enquanto a cartinha do jogo, se não foi escondida, está na tela.
     start: f32,
     /// O nó só é criado quando começa, para ficar por cima da cartinha.
     open: bool,
@@ -99,7 +99,7 @@ struct State {
     /// Cartões preenchidos e o campeão de cada um, se já identificado.
     done: [Vec<bool>; 2],
     champs: [Vec<Option<String>>; 2],
-    /// `champs` como estava antes da troca: a ordem das escolhas.
+    /// Na troca, onde achamos que está cada campeão enquanto o jogo esconde: começa na ordem das escolhas.
     order: [Vec<Option<String>>; 2],
     /// Tamanho do desenho de cada campeão escolhido: ver `board::icon_size`.
     sizes: [Vec<(String, (f32, f32))>; 2],
@@ -107,7 +107,9 @@ struct State {
     /// Lado da vez e cartões que escolhem agora.
     active: Option<usize>,
     turn: [Vec<bool>; 2],
-    /// Destaques de cada lado, na ordem: o primeiro está em andamento ou espera a cartinha pousar.
+    /// A cartinha do jogo já foi encontrada e escondida neste draft.
+    showcase: bool,
+    /// Destaques de cada lado, na ordem: o primeiro está em andamento ou espera a cartinha sumir.
     splash: [Vec<Splash>; 2],
     /// Cartões brilhando: lado, cartão e o segundo em que começou.
     locks: Vec<(usize, usize, f32)>,
@@ -184,6 +186,15 @@ impl StableExtension for Client {
         }
         if due(&mut st.refreshed, REFRESH) {
             self.refresh(ctx, st, stage);
+        }
+        if !st.swap && board::hide_showcase(ctx, &st.slots) {
+            if !st.showcase {
+                st.showcase = true;
+                log_visible(ctx, "cartinha escondida");
+            }
+            for splash in st.splash.iter_mut().flatten() {
+                splash.start = splash.start.min(t);
+            }
         }
         if due(&mut st.checked, CHECK) {
             if st.swap {
@@ -423,7 +434,10 @@ impl Client {
                 log_line(&format!("escolha {side} {i}: {champ}"));
                 let name = champ_name(ctx, &champ);
                 board::set_pick(ctx, s, i, true, &name);
-                let start = t + board::LAND;
+                let start = if st.showcase { t } else { t + board::LAND };
+                if !st.showcase {
+                    log_visible(ctx, "escolha sem cartinha");
+                }
                 if let Some(art) = self.art_of(&champ) {
                     board::show_native(ctx, &st.slots[s][i], false);
                     st.splash[s].push(Splash { card: i, champ: name, art: art.to_string(), start, open: false, placed: false });
@@ -446,7 +460,9 @@ impl Client {
             let guesses: Vec<_> = st.slots[s].iter().map(|slot| {
                 board::toolbox_guess(ctx, slot).and_then(|(text, size)| champ_by_guess(&st.sizes[s], &text, size))
             }).collect();
+            // Guardado: se os palpites sumirem, os cartões não voltam atrás.
             let expected = arrange(&st.order[s], &guesses);
+            st.order[s] = expected.clone();
             for i in 0..st.slots[s].len().min(5) {
                 let Some(size) = board::icon_size(ctx, &st.slots[s][i]) else { continue };
                 // O jogo estreita o desenho enquanto vira o cartão: espera parar.
@@ -510,6 +526,15 @@ fn champ_by_guess(sizes: &[(String, (f32, f32))], text: &str, size: (f32, f32)) 
     named.or_else(|| champ_by_size(sizes, size))
 }
 
+/// Nós visíveis da tela, para achar o que ainda cobre as escolhas.
+fn log_visible(ctx: &StableClient<'_>, why: &str) {
+    log_line(&format!("{why}: visiveis em main:"));
+    for name in ctx.ui_child_names("main").iter().filter(|n| n.contains("showcase") || ctx.ui_visible(&format!("main.{n}")) == Some(true)) {
+        let path = format!("main.{name}");
+        log_line(&format!("  {name}: {:?} filhos={:?}", ctx.ui_node_rect(&path), ctx.ui_child_names(&path)));
+    }
+}
+
 /// Posições reais, para conferir o layout pelo log.
 fn dump(ctx: &StableClient<'_>, st: &State) {
     let mut nodes: Vec<String> = ["main.champions", "main.champion_info", "main.champion_info.skill1", "main.champion_info.ult",
@@ -571,6 +596,9 @@ mod tests {
         assert_eq!(arrange(&order, &some(&["", "", ""])), order);
         assert_eq!(arrange(&order, &some(&["c", "", ""])), some(&["c", "a", "b"]));
         assert_eq!(arrange(&order, &some(&["c", "c", "x"])), some(&["c", "a", "b"]));
+        // Palpites que somem não desfazem o que já foi arrumado.
+        let arranged = arrange(&order, &some(&["c", "", ""]));
+        assert_eq!(arrange(&arranged, &some(&["", "", ""])), arranged);
     }
 
     #[test]

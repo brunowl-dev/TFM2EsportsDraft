@@ -32,8 +32,8 @@ const CLOSE: f32 = 0.35;
 pub const SPLASH: f32 = OPEN + HOLD + CLOSE;
 /// Quando a arte aberta começa a se dissolver.
 const PLACE: f32 = OPEN + HOLD;
-/// Depois da escolha, o jogo mostra uma cartinha no centro e a leva até o cartão. O destaque abre quando ela
-/// some (medido em vídeo, quadro a quadro).
+/// Depois da escolha, o jogo mostra uma cartinha no centro e a leva até o cartão. Nós a escondemos, e o destaque
+/// abre na hora; se ela não for encontrada, ele espera este tempo, que é o que ela dura (medido em vídeo).
 pub const LAND: f32 = 0.5;
 /// Brilho do cartão que acabou de receber um campeão.
 pub const LOCK: f32 = 0.8;
@@ -525,6 +525,16 @@ pub fn set_turn(ctx: &mut StableClient<'_>, active: Option<usize>, turn: &[Vec<b
         ctx.ui_set_visible(&format!("{BOARD}.arrow_{side}"), on);
         paint(ctx, &format!("{BOARD}.line_{side}"), COLORS[s], if on { 1.0 } else { 0.38 });
     }
+}
+
+/// Esconde a cartinha da escolha. Devolve se ela estava na tela. As dos bans ficam: não temos outra animação para
+/// eles. A do último ban ainda voa com a fase de escolha aberta, por isso o critério é já haver alguém escolhido.
+pub fn hide_showcase(ctx: &mut StableClient<'_>, slots: &[Vec<String>; 2]) -> bool {
+    let Some(card) = ["main.banpick_showcase_card", "banpick_showcase_card"].into_iter().find(|n| ctx.ui_visible(n) == Some(true)) else {
+        return false;
+    };
+    let picked = slots.iter().flatten().any(|slot| ctx.ui_visible(&format!("{slot}.done")) == Some(true));
+    picked && ctx.ui_set_visible(card, false)
 }
 
 /// Cartão selecionado na troca. O jogo pinta o fundo do cartão dele, que deixamos transparente, e uma linha da

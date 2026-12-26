@@ -3,9 +3,8 @@
 Ideia do autor (2026-12-26): a tela de escolha e banimento (ban/pick) do **Teamfight Manager 2** no estilo das transmissões
 de LoL, com o visual de cada liga, como o `../EsportsScoreboards` faz com a partida. Nome da pasta provisório.
 
-**Estado (2026-12-26, v0.4.7): instalada, ainda não vista no jogo.** O vídeo da v0.4.6 confirmou as artes na troca dos dois lados e os
-botões dos outros mods no lugar; falta ver a troca depois de confirmada. A v0.4.7 acelera o destaque (o autor achou lento) e marca o
-cartão selecionado na troca. O que acontece vai para `%APPDATA%\TFM2EsportsDraft\mod.log` (`recusado` =
+**Estado (2026-12-26, v0.4.8): ainda não vista no jogo.** O vídeo da v0.4.7 confirmou o cartão selecionado na troca. A v0.4.8
+esconde a cartinha das escolhas (a confirmar no log: `cartinha escondida` ou `escolha sem cartinha`). O que acontece vai para `%APPDATA%\TFM2EsportsDraft\mod.log` (`recusado` =
 propriedade que o jogo não aceitou; `posicoes` = onde cada nó ficou; `escolha ... sem par` = campeão não identificado).
 View Plus e `bp_board` devem ficar desligados. Repositório (público): https://github.com/brunowl-dev/TFM2EsportsDraft
 Ler o CLAUDE.md do `../EsportsScoreboards` para as regras da API, da letra nítida e do pixel art.
@@ -45,15 +44,16 @@ liberou rodar o `install.bat` quando for preciso.
 - **Nunca remover um nó com imagem de mod** (`ui_remove_node`): as outras imagens de mod na tela somem (visto no vídeo da v0.4.2;
   sem remover, na v0.4.5, nenhuma sumiu). Só esconder: uma imagem por campeão em cada cartão. Criar imagens não causa isso.
 - **Recorte da arte:** `rect` da própria imagem, em frações (0 a 1).
-- **Cartinha da escolha:** o jogo mostra uma no centro, que some no cartão em cerca de 0,5 s; o destaque começa aí (`LAND`). Ela não
-  é filha de `main`; não precisamos escondê-la.
+- **Cartinha da escolha** (`banpick_showcase_card`): o jogo a mostra no centro por cerca de 0,5 s. O autor quer a escolha direto no nosso
+  cartão: `hide_showcase` a esconde nas escolhas e deixa a dos bans. A opção do jogo "Entrance and Ban/Pick Showcase" também a
+  desliga, mas leva junto a cena de entrada.
 - Na troca, o jogo esconde a ordem do adversário ("?"). Os cartões ficam na ordem das escolhas, corrigida pelos palpites do Drafter's
   Toolbox (`drafters_toolkit_read`: nome ou tamanho do desenho) quando existem (`arrange`). Ele os tira das falas do analista, só em
   inglês, e no vídeo da v0.4.5 eles sumiram no meio da troca.
 - Na troca, o palco sai e só fica a tela de troca (pedido do autor).
 - Na troca, os campeões mudam de cartão. A API não diz quais; reconhecemos pelo tamanho do desenho do jogo, que varia por campeão. Dois
   do mesmo tamanho no time = desenho do jogo.
-- **Seleção na troca:** lida em `main.swap.<lado>_table.swap_slot_N.selected` (visível = selecionado; a confirmar pelo log, `selecionado`).
+- **Seleção na troca:** lida em `main.swap.<lado>_table.swap_slot_N.selected` (visível = selecionado).
 - `layout_c` (interface grande) tem outra grade: o mod não faz nada nela, só avisa no log.
 
 ## O que o autor quer
