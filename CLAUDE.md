@@ -3,10 +3,10 @@
 Ideia do autor (2026-12-26): a tela de escolha e banimento (ban/pick) do **Teamfight Manager 2** no estilo das transmissões
 de LoL, com o visual de cada liga, como o `../EsportsScoreboards` faz com a partida. Nome da pasta provisório.
 
-**Estado (2026-12-26, v0.5.0): ainda não vista no jogo.** A animação dos bans e o destaque acima do escurecimento funcionam (vídeo da
-v0.4.9). Falta confirmar: a escolha mais rápida e as artes na troca. O que acontece vai para
+**Estado (2026-12-26, v0.5.1): ainda não vista no jogo.** A animação dos bans e o destaque acima do escurecimento funcionam (vídeo da
+v0.4.9). Falta confirmar: o destaque junto com a cartinha e as artes na troca. O que acontece vai para
 `%APPDATA%\TFM2EsportsDraft\mod.log` (`recusado` = propriedade que o jogo não aceitou; `posicoes` = onde cada nó ficou; `troca ... None` =
-campeão não identificado; `desenho` = tamanho e posição do desenho; `opcoes de jogo novo` = opções que a API mostra).
+campeão não identificado; `desenho` = tamanho e posição do desenho).
 View Plus e `bp_board` devem ficar desligados. Repositório (público): https://github.com/brunowl-dev/TFM2EsportsDraft
 Ler o CLAUDE.md do `../EsportsScoreboards` para as regras da API, da letra nítida e do pixel art.
 
@@ -45,9 +45,9 @@ liberou rodar o `install.bat` quando for preciso.
 - **Nunca remover um nó com imagem de mod** (`ui_remove_node`): as outras imagens de mod na tela somem (visto no vídeo da v0.4.2;
   sem remover, na v0.4.5, nenhuma sumiu). Só esconder: uma imagem por campeão em cada cartão. Criar imagens não causa isso.
 - **Recorte da arte:** `rect` da própria imagem, em frações (0 a 1).
-- **Cartinha do centro** (escolhas e bans): o autor quer tudo direto na nossa faixa, mas ela não é nó de tela, e sim uma superfície de
-  desenho (`banpick_showcase_card`). Mover a câmera dela (`draw_set_camera`) devolve true e não faz nada (v0.4.9). A opção do jogo
-  "Entrance and Ban/Pick Showcase" a desliga, mas leva junto a cena de entrada. O nosso destaque fica acima do escurecimento (`SPLASH_Z`).
+- **Cartinha do centro** (escolhas e bans): **fica** (decidido pelo autor em 2026-12-26: a opção do jogo que a desliga, "Entrance and
+  Ban/Pick Showcase", leva junto a cena de entrada). O nosso destaque abre com ela e fica acima do escurecimento (`SPLASH_Z`). Não é nó
+  de tela, e sim uma superfície de desenho (`banpick_showcase_card`); mover a câmera dela não faz nada (v0.4.9).
 - **Bans:** o jogo liga `<campeão>.ban` na grade; o lado é o de quem estava na vez (`in_turn`). Vários de uma vez = sem animação.
 - Na troca, o jogo esconde a ordem do adversário ("?"). Os cartões ficam na ordem das escolhas, corrigida pelos palpites do Drafter's
   Toolbox (`drafters_toolkit_read`: nome ou tamanho do desenho) quando existem (`arrange`). Ele os tira das falas do analista, só em

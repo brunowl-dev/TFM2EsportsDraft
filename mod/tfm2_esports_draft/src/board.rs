@@ -26,8 +26,9 @@ const AWAY: f32 = 5000.0;
 // Tempos das animações, em segundos.
 pub const INTRO: f32 = 1.6;
 const OPEN: f32 = 0.25;
-/// Tempo aberto: a escolha é mais rápida, porque a arte continua no cartão.
-const HOLD_PICK: f32 = 0.55;
+/// Tempo aberto. A escolha acompanha a cartinha do jogo: começa a fechar quando ela sai (0,5 s) e termina quando
+/// a tela volta a clarear (0,95 s, medido em vídeo).
+const HOLD_PICK: f32 = 0.35;
 const HOLD_BAN: f32 = 0.9;
 const CLOSE: f32 = 0.35;
 /// Quanto dura a cartinha que o jogo mostra no centro (medido em vídeo).

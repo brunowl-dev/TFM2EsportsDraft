@@ -26,8 +26,10 @@ const DRAFT: &str = "main.bottom.blue_side.bans";
 /// Nó nosso: se sumiu, o jogo montou uma tela nova.
 const MARKER: &str = "main.background.dr_stage";
 const REFRESH: Duration = Duration::from_millis(500);
-/// Escolhas e turno: rápido, para o destaque sair junto com o clique.
-const CHECK: Duration = Duration::from_millis(100);
+/// Escolhas, bans e turno: rápido, para o destaque abrir junto com a cartinha do jogo.
+const CHECK: Duration = Duration::from_millis(30);
+/// Na troca: espaçado, para perceber quando o desenho parou de virar.
+const CHECK_SWAP: Duration = Duration::from_millis(100);
 /// Um botão para cada modo: nó, texto e se leva ao palco.
 const BUTTONS: [(&str, &str, bool); 2] = [("dr_to_stage", "View Stage", true), ("dr_to_list", "View Champion List", false)];
 const GRID: &str = "main.champions.contents";
@@ -46,7 +48,7 @@ fn init(_host: &StableHost) -> StableMod {
     let art = art::find();
     log_line(&format!("artes instaladas: {}", art.len()));
     let mut decl = StableMod::new(MOD_ID);
-    decl.set_extension(Client { art, st: Mutex::default(), options: AtomicBool::new(false) });
+    decl.set_extension(Client { art, st: Mutex::default() });
     decl
 }
 
@@ -128,14 +130,11 @@ struct State {
 struct Client {
     art: art::Art,
     st: Mutex<State>,
-    /// As opções de um jogo novo já foram para o log.
-    options: AtomicBool,
 }
 
 impl StableExtension for Client {
     fn post_update(&self, ctx: &mut StableClient<'_>, _dt_micros: u64) {
         if !ctx.ui_exists(DRAFT) {
-            self.log_options(ctx);
             return;
         }
         let mut st = self.st.lock().unwrap_or_else(|e| e.into_inner());
@@ -192,7 +191,7 @@ impl StableExtension for Client {
         if due(&mut st.refreshed, REFRESH) {
             self.refresh(ctx, st, stage);
         }
-        if due(&mut st.checked, CHECK) {
+        if due(&mut st.checked, if st.swap { CHECK_SWAP } else { CHECK }) {
             if st.swap {
                 self.follow_swap(ctx, st, t);
             } else {
@@ -454,17 +453,6 @@ impl Client {
                 st.champs[s][i] = Some(champ);
             }
         }
-    }
-
-    /// Procura a opção do jogo que desliga a cartinha do centro ("Entrance and Ban/Pick Showcase"). Só lê.
-    fn log_options(&self, ctx: &StableClient<'_>) {
-        if self.options.load(Ordering::Relaxed) {
-            return;
-        }
-        let Some(doc) = ctx.new_game_option_get_json("") else { return };
-        self.options.store(true, Ordering::Relaxed);
-        let doc: String = doc.chars().take(4000).collect();
-        log_line(&format!("opcoes de jogo novo: {doc}"));
     }
 
     fn update_bans(&self, ctx: &mut StableClient<'_>, st: &mut State, t: f32) {
