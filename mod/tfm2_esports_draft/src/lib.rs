@@ -5,6 +5,7 @@
 
 mod art;
 mod board;
+mod logos;
 mod players;
 mod series;
 mod stage;
@@ -17,7 +18,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use mod_api_stable::{
-    declare_stable_mod, StableClient, StableExtension, StableHost, StableMod, UiEventKindV1,
+    declare_stable_mod, RecordKindV1, StableClient, StableExtension, StableHost, StableMod, UiEventKindV1,
 };
 
 const MOD_ID: &str = "tfm2_esports_draft";
@@ -156,6 +157,7 @@ struct Client {
 
 impl StableExtension for Client {
     fn post_update(&self, ctx: &mut StableClient<'_>, _dt_micros: u64) {
+        logos::watch(ctx);
         if !ctx.ui_exists(DRAFT) {
             return;
         }
@@ -174,7 +176,11 @@ impl StableExtension for Client {
                 return;
             }
             log_line("---- draft novo");
-            theme::load();
+            let names = SIDES.map(|side| ctx.ui_text(&format!("main.bottom.{side}_side.name")).unwrap_or_default());
+            let ids = stage::teams(ctx, &names);
+            let teams = ids.map(|id| ctx.team_name(id?));
+            let emblems = ids.map(|id| ctx.record_get_string(RecordKindV1::Team, id?, "logo"));
+            theme::load(|default| logos::pair(&logos::chosen(), &teams, &emblems, default));
             stage::spawn(ctx);
             if !ctx.ui_exists(MARKER) {
                 return;

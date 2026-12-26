@@ -4,6 +4,8 @@ Mod que modifica a tela de pick e ban do Teamfight Manager 2 para a forma dos br
 
 - Cartões, bans e placar embaixo, como nas transmissões, com animação a cada escolha.
 - 9 visuais: padrão, LCK, LPL, LEC, LCS, LCP, CBLOL, MSI e Worlds. Escolha no `TFM2DraftPicker.exe`, na pasta do mod.
+- As vitórias na série usam a cor de cada time, tirada do logo; em CBLOL, LCS, LEC e LCP, o visual inteiro também, como nas transmissões. Dá para trocar a cor de um time no mesmo programa.
+- Fundo do placar como em cada transmissão: a luz do time da vez (CBLOL, LCS, LEC), poeira (LCP) ou rachaduras (MSI).
 - **Fonte 8-bit** opcional, em qualquer visual.
 - **Crie o seu visual** no mesmo programa: cores, fonte e logo.
 - Um botão alterna entre a lista de campeões e o palco, com os jogadores sentados.

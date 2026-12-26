@@ -5,6 +5,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, RwLock};
 
+use crate::logos::{rgb, Rgb};
+
 /// Vetor por lado: azul = 0, vermelho = 1. Degradê: de cima para baixo. Cores sem a transparência, fora `sep`.
 #[derive(Clone, Copy, Debug)]
 pub struct Theme {
@@ -20,6 +22,8 @@ pub struct Theme {
     /// Nome em pé, na borda de fora do cartão, com o símbolo ao lado.
     pub vertical: bool,
     pub color: [&'static str; 2],
+    /// Cor de cada time, nas vitórias da série: a do logo, ou a do lado se não foi lida.
+    pub team: [&'static str; 2],
     pub card: [[&'static str; 2]; 2],
     /// Quanto os cartões perto do centro se aproximam da cor do painel (0 a 1).
     pub fade: f32,
@@ -45,6 +49,28 @@ impl Theme {
     fn pixelated(&self) -> Theme {
         Theme { font: PIXEL, title: PIXEL, size: 16, ..*self }
     }
+
+    /// Com as cores dos times: nas vitórias, sempre; no resto, só onde a transmissão também usa.
+    fn dyed(&self, colors: [Rgb; 2]) -> Theme {
+        let team = colors.map(|[r, g, b]| leak(format!("#{r:02x}{g:02x}{b:02x}")));
+        if !TEAM_COLORS.contains(&self.id) {
+            return Theme { team, ..*self };
+        }
+        // Na LEC, quem tem a cor do time é o cartão inteiro, e os bans são escuros. Escurecido, para o nome branco aparecer.
+        let filled = self.id == "lec";
+        let shade = |s: usize, k: f32| {
+            let light = colors[s].iter().all(|&v| v > 140);
+            leak(mix(team[s], "#000000", if light { k + 0.2 } else { k }))
+        };
+        Theme {
+            team,
+            color: team,
+            card: if filled { [0, 1].map(|s| [shade(s, 0.4), shade(s, 0.5)]) } else { self.card },
+            sep: [0, 1].map(|s| leak(format!("{}{}", team[s], &self.sep[s][7..]))),
+            ban: if filled { self.ban } else { team.map(|c| leak(soft(c))) },
+            ..*self
+        }
+    }
 }
 
 pub static THEMES: LazyLock<Vec<Theme>> = LazyLock::new(|| include_str!("themes.tsv").lines().skip(1).filter_map(parse).collect());
@@ -56,6 +82,27 @@ static USER_LOGOS: LazyLock<HashSet<String>> = LazyLock::new(|| {
     let ids = table.lines().skip(1).filter_map(|l| l.split('\t').next()).filter(|id| is_user(id));
     ids.filter(|id| dir.join(format!("logo_{id}.png")).exists()).map(String::from).collect()
 });
+/// Transmissões com as cores dos times, e não uma fixa por lado (vistas nas referências).
+const TEAM_COLORS: [&str; 4] = ["lec", "lcs", "lcp", "cblol"];
+/// Fundo do placar de cada transmissão: textura fixa e luz do lado da vez (vistos nas referências). As outras têm só o degradê.
+const BACKDROPS: [(&str, Option<&str>, Option<&str>); 5] = [
+    ("cblol", None, Some("glow_edge")),
+    ("lcs", None, Some("glow_edge")),
+    ("lec", None, Some("glow_corner")),
+    ("lcp", Some("dust"), None),
+    ("msi", Some("cracks"), None),
+];
+
+/// (textura, luz): nomes das imagens em `ui/`.
+pub fn backdrop() -> (Option<&'static str>, Option<&'static str>) {
+    BACKDROPS.iter().find(|b| b.0 == current().id).map_or((None, None), |b| (b.1, b.2))
+}
+
+/// Mais escura, para não brilhar mais que as artes e os textos: as claras, bastante.
+pub fn soft(c: &str) -> String {
+    mix(c, "#000000", if rgb(c).iter().all(|&v| v > 140) { 0.4 } else { 0.15 })
+}
+
 /// Fontes que o mod leva.
 const FONTS: [&str; 4] = ["barlow", "barlow_condensed", "bebas_neue", "encode_expanded"];
 /// Fonte 8-bit, que o jogador liga por cima de qualquer visual. Só fica nítida em múltiplos de 8.
@@ -64,6 +111,11 @@ pub const PIXEL: &str = "press_start";
 pub const PIXEL_SMALL: &str = "fusion_pixel_12";
 /// Prefixo dos visuais criados no seletor.
 const USER: &str = "user_";
+
+/// Umas dezenas de bytes por draft, até o jogo fechar.
+fn leak(s: String) -> &'static str {
+    s.leak()
+}
 
 fn is_user(id: &str) -> bool {
     id.strip_prefix(USER).is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
@@ -96,6 +148,7 @@ fn parse(line: &'static str) -> Option<Theme> {
         low_icon: c[6] == "low",
         vertical: c[6] == "side",
         color: [rgb(7)?, rgb(8)?],
+        team: [rgb(7)?, rgb(8)?],
         card: [[rgb(9)?, rgb(10)?], [rgb(11)?, rgb(12)?]],
         fade: c[13].parse().ok()?,
         panel: [rgb(14)?, rgb(15)?],
@@ -131,13 +184,20 @@ fn chosen(config: &str, custom: &str) -> &'static Theme {
     THEMES.iter().find(|t| t.id == id).unwrap_or(&THEMES[0])
 }
 
-pub fn load() {
+/// `teams` = cor de cada time, dadas as do visual: ver `logos::pair`.
+pub fn load(teams: impl Fn([Rgb; 2]) -> Option<[Rgb; 2]>) {
     let config = std::fs::read_to_string(crate::data_dir().join("config.ini")).unwrap_or_default();
     if let Ok(mut now) = CURRENT.write() {
-        let theme = chosen(&config, &custom_table());
-        *now = Some(if value(&config, "pixel") == "1" { Box::leak(Box::new(theme.pixelated())) } else { theme });
+        let mut theme = *chosen(&config, &custom_table());
+        if value(&config, "pixel") == "1" {
+            theme = theme.pixelated();
+        }
+        if let Some(colors) = teams(theme.color.map(rgb)) {
+            theme = theme.dyed(colors);
+        }
+        *now = Some(Box::leak(Box::new(theme)));
     }
-    crate::log_line(&format!("visual: {} ({})", current().id, current().font));
+    crate::log_line(&format!("visual: {} ({}) times {:?}", current().id, current().font, current().team));
 }
 
 /// Fonte do mod, para depois de um estilo do jogo.
@@ -191,6 +251,22 @@ mod tests {
                 let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("font");
                 assert!(root.join(format!("{f}.ttf")).exists() && root.join(format!("set/{f}.font_set")).exists(), "{f}");
             }
+        }
+    }
+
+    #[test]
+    fn team_colors_follow_the_broadcast() {
+        let by = |id: &str| THEMES.iter().find(|t| t.id == id).unwrap().dyed([[236, 238, 244], [237, 37, 109]]);
+        let (cblol, msi) = (by("cblol"), by("msi"));
+        assert_eq!((cblol.color, cblol.team), (["#eceef4", "#ed256d"], ["#eceef4", "#ed256d"]));
+        assert_eq!(cblol.sep, ["#eceef4b0", "#ed256db0"]);
+        assert!(cblol.ban.iter().all(|c| c.len() == 7));
+        let lec = by("lec");
+        assert_eq!((lec.card[1][0], lec.ban), ("#8e1641", ["#17182e", "#17182e"]));
+        assert!(rgb(lec.card[0][0]).iter().all(|&v| v < 110));
+        assert_eq!((msi.color, msi.team[1]), (["#2f93f5", "#e8323a"], "#ed256d"));
+        for id in TEAM_COLORS.into_iter().chain(BACKDROPS.map(|b| b.0)) {
+            assert!(THEMES.iter().any(|t| t.id == id));
         }
     }
 

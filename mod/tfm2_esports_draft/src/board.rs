@@ -276,11 +276,38 @@ fn board_source() -> String {
     src
 }
 
+/// O fundo do placar. Fica em `main.background`, logo atrás de `main.bottom`: dentro dele, taparia as logos do jogo.
+const PANEL: &str = "main.background.dr_panel";
+
+fn panel_source() -> String {
+    let th = theme::current();
+    let (texture, light) = theme::backdrop();
+    let image = |id: &str, file: &str, color: &str, visible: bool| {
+        format!(r##"#{id}:image {{ x: 800px; y: 0px; width: 320px; height: {CARD_H}px; source: "asset/{MOD_ID}/ui/{file}"; color: {color}; visible: {visible}; ignore_event: true; }} "##)
+    };
+    let mut inside = texture.map(|t| image("texture", t, "#ffffffff", true)).unwrap_or_default();
+    if let Some(light) = light {
+        for (s, side) in SIDES.iter().enumerate() {
+            inside += &image(&format!("light_{side}"), &format!("{light}_{side}"), &format!("{}ff", theme::soft(color(s))), false);
+        }
+    }
+    // Os cartões tapam as laterais: o degradê aparece só no placar.
+    format!(
+        "dr_panel:color {{ y: {}px; width: 1920px; height: {CARD_H}px; color: {}ff; gradient_top: {}ff; gradient_bottom: {}ff; ignore_event: true; {inside} }}",
+        TOP + CARD_H + 60.0, th.panel[1], th.panel[0], th.panel[1],
+    )
+}
+
 pub fn build(ctx: &mut StableClient<'_>) {
     let th = theme::current();
-    // Começa abaixo da tela: ver `intro`. Os cartões tapam as laterais: o degradê aparece só no placar.
-    set(ctx, "main.bottom", &format!("height: {CARD_H}px; y: {}px; color: {}ff;", CARD_H + 60.0, th.panel[1]));
-    set(ctx, "main.bottom", &format!("gradient_top: {}ff; gradient_bottom: {}ff;", th.panel[0], th.panel[1]));
+    // Começa abaixo da tela: ver `intro`.
+    set(ctx, "main.bottom", &format!("height: {CARD_H}px; y: {}px;", CARD_H + 60.0));
+    if ctx.ui_spawn_source("main.background", &panel_source()) {
+        set(ctx, "main.bottom", "color: #00000000;");
+    } else {
+        log_line("fundo do placar: false");
+        set(ctx, "main.bottom", &format!("color: {}ff; gradient_top: {}ff; gradient_bottom: {}ff;", th.panel[1], th.panel[0], th.panel[1]));
+    }
     // Atrás dos bans, que são nós do jogo e ficam na frente de `main.background`.
     for (s, side) in SIDES.iter().enumerate() {
         let src = format!("dr_strip_{side}:color {{ y: {}px; width: 0px; height: 61px; color: {}e8; visible: false; ignore_event: true; }}", TOP - 64.0, th.card[s][0]);
@@ -340,7 +367,9 @@ pub fn build(ctx: &mut StableClient<'_>) {
 /// chegam por último. `t` em segundos.
 pub fn intro(ctx: &mut StableClient<'_>, t: f32) {
     let left = |t: f32, from: f32| (from * (1.0 - ease(t))).round();
-    ctx.ui_set_properties("main.bottom", &format!("y: {}px;", left(t / 0.45, CARD_H + 60.0)));
+    let y = left(t / 0.45, CARD_H + 60.0);
+    ctx.ui_set_properties("main.bottom", &format!("y: {y}px;"));
+    ctx.ui_set_properties(PANEL, &format!("y: {}px;", TOP + y));
     for s in 0..2 {
         for i in 0..5 {
             let from_center = if s == 0 { 4 - i } else { i } as f32;
@@ -575,7 +604,7 @@ pub fn animate_line(ctx: &mut StableClient<'_>, line: &mut Option<(f32, f32)>, l
 /// Meio da sigla de cada time, a partir da borda da tela do lado dele.
 const TAG_X: f32 = 868.0;
 
-/// Quadrados da série: no meio, embaixo da sigla, e as vitórias (`wins`) na cor do lado, de fora para dentro. Sem
+/// Quadrados da série: no meio, embaixo da sigla, e as vitórias (`wins`) na cor do time, de fora para dentro. Sem
 /// `wins`, ficam as cores do jogo.
 pub fn hold_sets(ctx: &mut StableClient<'_>, wins: Option<[usize; 2]>) {
     for (s, side) in SIDES.iter().enumerate() {
@@ -590,7 +619,7 @@ pub fn hold_sets(ctx: &mut StableClient<'_>, wins: Option<[usize; 2]>) {
         let Some(wins) = wins else { continue };
         for (i, square) in squares.iter().enumerate() {
             let from_outside = if s == 0 { i } else { n - 1 - i };
-            let fill = if from_outside < wins[s] { color(s) } else { "#4a4c56" };
+            let fill = if from_outside < wins[s] { theme::current().team[s] } else { "#4a4c56" };
             ctx.ui_set_properties(square, &format!("color: {fill}ff;"));
         }
     }
@@ -867,6 +896,9 @@ pub fn animate_turn(ctx: &mut StableClient<'_>, t: f32, active: Option<usize>, t
         }
     }
     let Some(s) = active else { return };
+    if theme::backdrop().1.is_some() {
+        paint(ctx, &format!("{PANEL}.light_{}", SIDES[s]), &theme::soft(color(s)), 0.7 + 0.3 * pulse);
+    }
     // Do placar para a ponta da tela, a cada 2 s.
     let k = smooth((t / 2.0).fract());
     let x = if s == 0 { ROW_W - 140.0 - k * ROW_W } else { 1920.0 - ROW_W + k * ROW_W };
@@ -895,6 +927,9 @@ pub fn set_turn(ctx: &mut StableClient<'_>, active: Option<usize>, turn: &[Vec<b
             }
         }
         ctx.ui_set_visible(&format!("{BOARD}.glint_{side}"), on);
+        if theme::backdrop().1.is_some() {
+            ctx.ui_set_visible(&format!("{PANEL}.light_{side}"), on);
+        }
         ctx.ui_set_visible(&format!("{BOARD}.arrow_{side}"), on);
         paint(ctx, &format!("{BOARD}.line_{side}"), color(s), if on { 1.0 } else { 0.38 });
     }
@@ -1175,9 +1210,9 @@ mod tests {
             }
             assert!(vertical_name("페이커").is_none() && vertical_name("").is_none());
             println!("@@@ {} {:?}", theme::current().id, vertical_name("GUMAYUSI"));
-            all.extend([board_source(), face_source("b_x", 4.0, "asset/a/b"), splash(&pick), splash(&ban), raise(&splash(&ban))]);
+            all.extend([board_source(), panel_source(), face_source("b_x", 4.0, "asset/a/b"), splash(&pick), splash(&ban), raise(&splash(&ban))]);
             // Para a prévia fora do jogo: `cargo test -- --nocapture`.
-            println!("@@ {}{}\n{}", theme::current().id, if pixel { "+8bit" } else { "" }, board_source());
+            println!("@@ {}{}\n{}", theme::current().id, if pixel { "+8bit" } else { "" }, board_source() + "\n" + &panel_source());
         }
         for src in all {
             let mut depth = 0;

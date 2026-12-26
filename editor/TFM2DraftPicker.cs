@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.Globalization;
 using System.IO;
@@ -108,6 +109,24 @@ namespace TFM2DraftPicker
                 g.DrawString(s, f, b, new RectangleF(x, y, w, h), sf);
         }
 
+        /// Pasta das imagens do mod.
+        public static string Ui;
+
+        /// O fundo do placar de cada transmissão, como em theme.rs (BACKDROPS), com a vez do vermelho.
+        void Backdrop(Graphics g, float top)
+        {
+            string id = Theme["id"], name = id == "cblol" || id == "lcs" ? "glow_edge_red" : id == "lec" ? "glow_corner_red" : id == "lcp" ? "dust" : id == "msi" ? "cracks" : null;
+            if (name == null || !File.Exists(Path.Combine(Ui, name + ".png"))) return;
+            Color c = name.StartsWith("glow") ? C("red") : Color.White;
+            var tint = new ColorMatrix { Matrix00 = c.R / 255f, Matrix11 = c.G / 255f, Matrix22 = c.B / 255f };
+            using (Image image = PickerForm.ReadImage(Path.Combine(Ui, name + ".png")))
+            using (var a = new ImageAttributes())
+            {
+                a.SetColorMatrix(tint);
+                g.DrawImage(image, new Rectangle(800, (int)top, 320, 250), 0, 0, image.Width, image.Height, GraphicsUnit.Pixel, a);
+            }
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
@@ -123,6 +142,7 @@ namespace TFM2DraftPicker
             string[][] names = { new[] { "Kiin", "Canyon", "Chovy", "Ruler", "Duro" }, new[] { "Doran", "Oner", "Faker", "Peyz", "Keria" } };
             Color white = Color.WhiteSmoke;
             Gradient(g, C("panel0"), C("panel1"), 800, top, 320, 250);
+            Backdrop(g, top);
             for (int s = 0; s < 2; s++)
             {
                 Color team = C(color[s]);
@@ -208,7 +228,7 @@ namespace TFM2DraftPicker
             StartPosition = FormStartPosition.CenterScreen;
 
             string mod = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
-            ui = Path.Combine(mod, "ui");
+            ui = ThemeCard.Ui = Path.Combine(mod, "ui");
             foreach (string file in Directory.GetFiles(Path.Combine(mod, "font"), "*.ttf").Where(f => !f.EndsWith("_vertical.ttf")))
             {
                 var c = new PrivateFontCollection();
@@ -238,9 +258,12 @@ namespace TFM2DraftPicker
             create.Click += delegate { Edit(null); };
             edit.Click += delegate { Edit(SelectedCustom()); };
             delete.Click += delegate { Delete(SelectedCustom()); };
-            top.Controls.AddRange(new Control[] { create, edit, delete });
+            Button teams = MakeButton(L("Cores dos times", "Team colors", "팀 색상", "队伍颜色"), 150);
+            teams.Location = new Point(426, 9);
+            teams.Click += delegate { Try(() => { using (var f = new TeamColors()) f.ShowDialog(this); }); };
+            top.Controls.AddRange(new Control[] { create, edit, delete, teams });
             ThemeCard.Pixel = Config.Pixel;
-            var pixel = new CheckBox { AutoSize = true, Location = new Point(436, 13), Text = L("Fonte 8-bit", "8-bit font", "8비트 글꼴", "8 位像素字体"), Checked = ThemeCard.Pixel };
+            var pixel = new CheckBox { AutoSize = true, Location = new Point(592, 13), Text = L("Fonte 8-bit", "8-bit font", "8비트 글꼴", "8 位像素字体"), Checked = ThemeCard.Pixel };
             pixel.CheckedChanged += delegate
             {
                 if (pixel.Checked == ThemeCard.Pixel) return;
@@ -252,7 +275,7 @@ namespace TFM2DraftPicker
             top.Controls.Add(new Label
             {
                 AutoSize = true,
-                Location = new Point(580, 14),
+                Location = new Point(730, 14),
                 Text = L("Clique em um visual. Ele vale a partir do próximo pick e ban, sem reiniciar o jogo.",
                     "Click a look. It applies from the next ban/pick on, with no need to restart the game.",
                     "디자인을 클릭하세요. 다음 밴픽부터 적용되며 게임을 다시 시작할 필요가 없습니다.",

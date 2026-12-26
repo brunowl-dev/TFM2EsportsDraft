@@ -3,8 +3,8 @@
 Ideia do autor (2026-12-26): a tela de escolha e banimento (ban/pick) do **Teamfight Manager 2** no estilo das transmissões
 de LoL, com o visual de cada liga, como o `../EsportsScoreboards` faz com a partida. Nome da pasta provisório.
 
-**Estado (2026-12-26, v0.11.3):** visto no jogo em vídeo até a v0.10.0 (visual Worlds, com e sem a fonte 8-bit): fontes, degradê, logo, nome em pé, artes nos bans, ban da vez
-mais claro, linha do turno, destaques, troca e etiqueta do Toolbox no topo do cartão. No save do autor (v0.11.1, visual CBLOL): cronômetro e cartões com maestria certos. Falta ver, da v0.11.2: nome do campeão à esquerda nos vermelhos em pé e a arte seguindo a etiqueta do Toolbox na troca. Da v0.11.3: vitórias da série na cor do lado (log: `serie`), quadrados embaixo da sigla e rótulos de patch do Toolbox dentro do painel da habilidade. Faltam os outros visuais. O que acontece vai para
+**Estado (2026-12-26, v0.12.0):** visto no jogo em vídeo até a v0.10.0 (visual Worlds, com e sem a fonte 8-bit): fontes, degradê, logo, nome em pé, artes nos bans, ban da vez
+mais claro, linha do turno, destaques, troca e etiqueta do Toolbox no topo do cartão. No save do autor (v0.11.1, visual CBLOL): cronômetro e cartões com maestria certos. Falta ver, da v0.11.2: nome do campeão à esquerda nos vermelhos em pé e a arte seguindo a etiqueta do Toolbox na troca. Da v0.12.0: cores dos times (log: `logos` e `visual`) e vitórias da série na cor do time (log: `serie`), quadrados embaixo da sigla e rótulos de patch do Toolbox dentro do painel da habilidade. Faltam os outros visuais. O que acontece vai para
 `%APPDATA%\TFM2EsportsDraft\mod.log` (`recusado` = propriedade que o jogo não aceitou; `posicoes` = onde cada nó ficou; `troca ... None` =
 campeão não identificado; `desenho` = tamanho e posição do desenho).
 View Plus e `bp_board` devem ficar desligados. Repositório (público): https://github.com/brunowl-dev/TFM2EsportsDraft
@@ -46,6 +46,12 @@ liberou rodar o `install.bat` quando for preciso.
 - **Nome em pé** em LEC, LCS, LCP, CBLOL, MSI e Worlds; deitado em LCK, LPL e no padrão (decidido pelo autor, como nas transmissões). O jogo
   não gira texto: `tools/make_vertical_fonts.py` gera fontes com as letras giradas, uma label por letra (`vertical_name`), com as larguras em
   `src/vertical.tsv`. Só alfabeto latino, até 16 letras; senão fica deitado. O nome do campeão continua deitado.
+- **Cores dos times** (pedido do autor, v0.12.0): `logos.rs` e `editor/TeamColors.cs`, copiados do Scoreboards, com arquivos próprios em `%APPDATA%\TFM2EsportsDraft\`
+  (`teams.tsv`, `teams/`, `team_colors.tsv`). **Um mod não pode depender do outro** (decisão do autor). Valem nas vitórias em todos os visuais, e no visual inteiro
+  em `TEAM_COLORS` (CBLOL, LCS, LEC, LCP; dito pelo autor): nas referências, as cores são dos times (FURIA branca, LØS laranja, LYON dourada). Na LEC, o cartão inteiro. Nos outros, a cor é fixa por lado.
+- **Fundo do placar** (pedido do autor, v0.12.0): `BACKDROPS` e `panel_source`. Fica em `main.background.dr_panel`, com o `main.bottom` transparente:
+  dentro do `main.bottom`, taparia as logos do jogo. Imagens nossas, de `tools/make_images.py`. A prévia do seletor repete a lista (`Backdrop`).
+- Testar o seletor fora do jogo: mudar `APPDATA` **não** isola (o .NET usa a pasta real); trocar o campo `Config.Dir` por reflexão antes de tudo.
 - **Criador de visuais** (pedido do autor): `editor/CustomTheme.cs`, como no Scoreboards. Grava em `%APPDATA%\TFM2EsportsDraft\` o
   `custom.tsv` (pasta das logos na 1ª linha; depois, linhas no formato do `themes.tsv`, id `user_<n>`) e `user_<n>.png`; a logo que o jogo
   lê é `ui/logo_user_<n>.png`, refeita ao abrir o seletor. O jogador escolhe 5 cores; `Derive` calcula o resto e escurece fundo claro.
