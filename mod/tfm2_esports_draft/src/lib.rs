@@ -30,8 +30,6 @@ const REFRESH: Duration = Duration::from_millis(500);
 const CHECK: Duration = Duration::from_millis(100);
 /// Um botão para cada modo: nó, texto e se leva ao palco.
 const BUTTONS: [(&str, &str, bool); 2] = [("dr_to_stage", "View Stage", true), ("dr_to_list", "View Champion List", false)];
-/// Superfície em que o jogo desenha a cartinha de cada escolha e ban.
-const SHOWCASE: &str = "banpick_showcase_card";
 const GRID: &str = "main.champions.contents";
 /// Avisos de tela cheia: os botões, criados depois deles, ficariam por cima.
 const OVERLAYS: [&str; 3] = ["main.swap", "main.fade", "main.phase_indicator"];
@@ -48,7 +46,7 @@ fn init(_host: &StableHost) -> StableMod {
     let art = art::find();
     log_line(&format!("artes instaladas: {}", art.len()));
     let mut decl = StableMod::new(MOD_ID);
-    decl.set_extension(Client { art, st: Mutex::default() });
+    decl.set_extension(Client { art, st: Mutex::default(), options: AtomicBool::new(false) });
     decl
 }
 
@@ -71,9 +69,8 @@ fn set(ctx: &mut StableClient<'_>, path: &str, props: &str) {
 struct Splash {
     show: board::Show,
     champ: String,
-    /// No futuro enquanto a cartinha do jogo, se não foi escondida, está na tela.
     start: f32,
-    /// O nó só é criado quando começa, para ficar por cima da cartinha.
+    /// O nó só é criado quando começa.
     open: bool,
     /// A arte já está no cartão, por baixo do destaque.
     placed: bool,
@@ -108,13 +105,9 @@ struct State {
     /// Lado da vez e cartões que escolhem agora.
     active: Option<usize>,
     turn: [Vec<bool>; 2],
-    /// Se deu para esconder a cartinha do jogo; None = ainda não apareceu nenhuma.
-    hidden: Option<bool>,
-    /// A cartinha fica à mostra: o campeão da vez não tem arte instalada.
-    native: bool,
     /// Campeões banidos na última olhada; None = ainda não olhou.
     bans: Option<Vec<String>>,
-    /// Destaques de cada lado, na ordem: o primeiro está em andamento ou espera a cartinha sumir.
+    /// Destaques de cada lado, na ordem: o primeiro está em andamento.
     splash: [Vec<Splash>; 2],
     /// Cartões brilhando: lado, cartão e o segundo em que começou.
     locks: Vec<(usize, usize, f32)>,
@@ -123,6 +116,10 @@ struct State {
     swap: bool,
     /// Cartão selecionado na troca, em cada lado, e desde quando.
     selected: [Option<(usize, f32)>; 2],
+    /// Não dá mais para saber qual é qual entre dois campeões do mesmo tamanho: ver `champ_at`.
+    lost: [bool; 2],
+    /// Seleção que terminou em um deles, desde quando: se nada mudar de tamanho, podem ter trocado entre si.
+    doubt: [Option<(usize, f32)>; 2],
     swap_rows: usize,
     /// Quantos registros de posição já foram para o log nesta tela.
     dumps: u32,
@@ -131,11 +128,14 @@ struct State {
 struct Client {
     art: art::Art,
     st: Mutex<State>,
+    /// As opções de um jogo novo já foram para o log.
+    options: AtomicBool,
 }
 
 impl StableExtension for Client {
     fn post_update(&self, ctx: &mut StableClient<'_>, _dt_micros: u64) {
         if !ctx.ui_exists(DRAFT) {
+            self.log_options(ctx);
             return;
         }
         let mut st = self.st.lock().unwrap_or_else(|e| e.into_inner());
@@ -208,6 +208,9 @@ impl StableExtension for Client {
                 if selected != st.selected[s].map(|(i, _)| i) {
                     log_line(&format!("selecionado {}: {selected:?}", SIDES[s]));
                     board::set_selected(ctx, s, selected);
+                    if let (None, Some((i, _))) = (selected, st.selected[s]) {
+                        st.doubt[s] = has_twin(&st.sizes[s], st.champs[s][i].as_deref()).then_some((i, t));
+                    }
                     st.selected[s] = selected.map(|i| (i, t));
                 }
                 if let Some((i, since)) = st.selected[s] {
@@ -227,14 +230,6 @@ impl StableExtension for Client {
         board::hold_buttons(ctx, st.swap);
         animate(ctx, st, t, stage, covered);
         st.last = t;
-    }
-
-    fn pre_render(&self, ctx: &mut StableClient<'_>) {
-        self.hide_showcase(ctx);
-    }
-
-    fn post_render(&self, ctx: &mut StableClient<'_>) {
-        self.hide_showcase(ctx);
     }
 }
 
@@ -279,7 +274,7 @@ fn animate(ctx: &mut StableClient<'_>, st: &mut State, t: f32, stage: bool, cove
                 board::set_art(ctx, s, i, &st.slots[s][i], Some(&splash.show.art));
             }
         }
-        if since >= board::SPLASH {
+        if since >= splash.show.length() {
             finish_splash(ctx, st, s, t);
             continue;
         }
@@ -425,6 +420,11 @@ impl Client {
                     board::set_art(ctx, s, i, &st.slots[s][i], None);
                 }
                 if let (Some(champ), Some(size)) = (&st.champs[s][i], board::icon_size(ctx, &st.slots[s][i])) {
+                    if !st.sizes[s].iter().any(|(c, _)| c == champ) {
+                        // Pode separar dois do mesmo tamanho: ver se a posição do desenho muda com o campeão.
+                        let rect = |n: &str| ctx.ui_node_rect(&format!("{}{n}", st.slots[s][i]));
+                        log_line(&format!("desenho {champ}: {:?} em {:?}", rect(".done.champion.icon"), rect(".done.champion")));
+                    }
                     st.sizes[s].retain(|(c, _)| c != champ);
                     st.sizes[s].push((champ.clone(), size));
                 }
@@ -444,32 +444,27 @@ impl Client {
                 let name = champ_name(ctx, &champ);
                 board::set_pick(ctx, s, i, true, &name);
                 let art = self.art_of(&champ);
-                st.native = art.is_none();
-                let start = if st.native || st.hidden == Some(false) { t + board::LAND } else { t };
                 if let Some(art) = art {
                     board::show_native(ctx, &st.slots[s][i], false);
-                    st.splash[s].push(Splash { show: board::Show { side: s, card: Some(i), art: art.to_string() }, champ: name, start, open: false, placed: false });
+                    st.splash[s].push(Splash { show: board::Show { side: s, card: Some(i), art: art.to_string() }, champ: name, start: t, open: false, placed: false });
                 } else {
-                    st.locks.push((s, i, start));
+                    // Sem arte: o cartão brilha quando a cartinha do jogo sai da tela.
+                    st.locks.push((s, i, t + board::LAND));
                 }
                 st.champs[s][i] = Some(champ);
             }
         }
     }
 
-    /// O jogo desenha a cartinha em uma superfície só dela: com a câmera apontada para o vazio, ela sai transparente.
-    /// Nas duas fases do desenho, porque a API não diz em qual a câmera do jogo é aplicada.
-    fn hide_showcase(&self, ctx: &mut StableClient<'_>) {
-        let Some((w, h)) = ctx.draw_map_size(SHOWCASE).filter(|_| ctx.ui_exists(MARKER)) else { return };
-        let mut st = self.st.lock().unwrap_or_else(|e| e.into_inner());
-        if st.native {
+    /// Procura a opção do jogo que desliga a cartinha do centro ("Entrance and Ban/Pick Showcase"). Só lê.
+    fn log_options(&self, ctx: &StableClient<'_>) {
+        if self.options.load(Ordering::Relaxed) {
             return;
         }
-        let ok = ctx.draw_set_camera(SHOWCASE, -100_000.0, -100_000.0, w, h);
-        if st.hidden != Some(ok) {
-            log_line(&format!("cartinha: {w}x{h} escondida={ok}"));
-            st.hidden = Some(ok);
-        }
+        let Some(doc) = ctx.new_game_option_get_json("") else { return };
+        self.options.store(true, Ordering::Relaxed);
+        let doc: String = doc.chars().take(4000).collect();
+        log_line(&format!("opcoes de jogo novo: {doc}"));
     }
 
     fn update_bans(&self, ctx: &mut StableClient<'_>, st: &mut State, t: f32) {
@@ -480,11 +475,9 @@ impl Client {
         let (Some(champ), Some(s)) = (only_new(&before, &banned), st.active) else { return };
         let art = self.art_of(champ);
         log_line(&format!("ban {}: {champ} arte={}", SIDES[s], art.is_some()));
-        st.native = art.is_none();
         let Some(art) = art else { return };
-        let start = if st.hidden == Some(false) { t + board::LAND } else { t };
         let show = board::Show { side: s, card: None, art: art.to_string() };
-        st.splash[s].push(Splash { show, champ: champ_name(ctx, champ), start, open: false, placed: true });
+        st.splash[s].push(Splash { show, champ: champ_name(ctx, champ), start: t, open: false, placed: true });
     }
 
     fn art_of(&self, champ: &str) -> Option<&str> {
@@ -501,6 +494,7 @@ impl Client {
             // Guardado: se os palpites sumirem, os cartões não voltam atrás.
             let expected = arrange(&st.order[s], &guesses);
             st.order[s] = expected.clone();
+            let mut moved = 0;
             for i in 0..st.slots[s].len().min(5) {
                 let Some(size) = board::icon_size(ctx, &st.slots[s][i]) else { continue };
                 // O jogo estreita o desenho enquanto vira o cartão: espera parar.
@@ -508,7 +502,8 @@ impl Client {
                     continue;
                 }
                 let hidden = !st.sizes[s].iter().any(|(_, k)| same_size(*k, size));
-                let champ = if hidden { expected.get(i).cloned().flatten() } else { champ_by_size(&st.sizes[s], size) };
+                st.lost[s] |= hidden;
+                let champ = if hidden { expected.get(i).cloned().flatten() } else { champ_at(&st.sizes[s], &st.champs[s], i, size, st.lost[s]) };
                 if champ == st.champs[s][i] {
                     continue;
                 }
@@ -518,9 +513,34 @@ impl Client {
                 board::set_art(ctx, s, i, &st.slots[s][i], champ.as_ref().and_then(|c| self.art_of(c)));
                 st.champs[s][i] = champ;
                 st.locks.push((s, i, t));
+                moved += 1;
+                if st.doubt[s].is_some_and(|(k, _)| k == i) {
+                    st.doubt[s] = None;
+                }
             }
+            // Mais de dois de uma vez = o técnico arrumou o time. Um segundo parado = trocaram entre si, ou desistiu.
+            st.lost[s] |= moved > 2 || st.doubt[s].is_some_and(|(_, since)| t - since > 1.0);
         }
     }
+}
+
+/// O campeão do cartão `i`, pelo tamanho do desenho. Dois do mesmo tamanho: o que já estava ali ou o que sobrou,
+/// e None quando não dá para saber (`lost`): o cartão fica com o desenho do jogo, que está certo.
+fn champ_at(sizes: &[(String, (f32, f32))], champs: &[Option<String>], i: usize, size: (f32, f32), lost: bool) -> Option<String> {
+    let same: Vec<&String> = sizes.iter().filter(|(_, s)| same_size(*s, size)).map(|(c, _)| c).collect();
+    if same.len() < 2 || lost {
+        return same.first().filter(|_| same.len() == 1).map(|c| c.to_string());
+    }
+    if let Some(champ) = champs[i].as_ref().filter(|c| same.contains(c)) {
+        return Some(champ.clone());
+    }
+    let mut free = same.into_iter().filter(|c| !champs.iter().flatten().any(|k| k == *c));
+    free.next().filter(|_| free.next().is_none()).cloned()
+}
+
+fn has_twin(sizes: &[(String, (f32, f32))], champ: Option<&str>) -> bool {
+    let size = sizes.iter().find(|(c, _)| Some(c.as_str()) == champ).map(|(_, s)| *s);
+    size.is_some_and(|size| sizes.iter().filter(|(_, s)| same_size(*s, size)).count() > 1)
 }
 
 /// O único campeão que entrou na lista desde a última olhada.
@@ -538,7 +558,7 @@ fn same_size(a: (f32, f32), b: (f32, f32)) -> bool {
     (a.0 - b.0).abs() < 0.5 && (a.1 - b.1).abs() < 0.5
 }
 
-/// None se dois campeões do time têm o mesmo tamanho: aí o cartão fica com o desenho do jogo, que está certo.
+/// None se dois campeões do time têm o mesmo tamanho.
 fn champ_by_size(sizes: &[(String, (f32, f32))], size: (f32, f32)) -> Option<String> {
     let mut same = sizes.iter().filter(|(_, s)| same_size(*s, size));
     match (same.next(), same.next()) {
@@ -614,6 +634,22 @@ mod tests {
         assert_eq!(champ_by_size(&sizes, (129.0, 153.0)).as_deref(), Some("a"));
         assert_eq!(champ_by_size(&sizes, (93.0, 147.0)), None);
         assert_eq!(champ_by_size(&sizes, (50.0, 50.0)), None);
+    }
+
+    #[test]
+    fn twins_are_followed_until_lost() {
+        let twin = (93.0, 147.0);
+        let sizes = vec![("a".to_string(), (129.0, 153.0)), ("b".to_string(), twin), ("c".to_string(), twin)];
+        let on = |names: [&str; 3]| names.map(|n| (!n.is_empty()).then(|| n.to_string())).to_vec();
+        // Parados, continuam onde estavam.
+        assert_eq!(champ_at(&sizes, &on(["a", "b", "c"]), 1, twin, false).as_deref(), Some("b"));
+        // "a" trocou com "b": o cartão 1 já é "a", e no 0 só pode ser "b".
+        assert_eq!(champ_at(&sizes, &on(["a", "a", "c"]), 0, twin, false).as_deref(), Some("b"));
+        // Ainda não dá para saber, e depois de perder a conta também não.
+        assert_eq!(champ_at(&sizes, &on(["a", "", ""]), 1, twin, false), None);
+        assert_eq!(champ_at(&sizes, &on(["a", "b", "c"]), 1, twin, true), None);
+        assert_eq!(champ_at(&sizes, &on(["a", "b", "c"]), 1, (129.0, 153.0), true).as_deref(), Some("a"));
+        assert!(has_twin(&sizes, Some("b")) && !has_twin(&sizes, Some("a")) && !has_twin(&sizes, None));
     }
 
     #[test]

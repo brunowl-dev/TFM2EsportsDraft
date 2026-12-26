@@ -26,17 +26,14 @@ const AWAY: f32 = 5000.0;
 // Tempos das animações, em segundos.
 pub const INTRO: f32 = 1.6;
 const OPEN: f32 = 0.25;
-const HOLD: f32 = 0.9;
+/// Tempo aberto: a escolha é mais rápida, porque a arte continua no cartão.
+const HOLD_PICK: f32 = 0.55;
+const HOLD_BAN: f32 = 0.9;
 const CLOSE: f32 = 0.35;
-/// Destaque de uma escolha: a arte abre sobre os cinco cartões, fica, e se dissolve de volta no dela.
-pub const SPLASH: f32 = OPEN + HOLD + CLOSE;
-/// Quando a arte aberta começa a se dissolver.
-const PLACE: f32 = OPEN + HOLD;
-/// Depois da escolha, o jogo mostra uma cartinha no centro e a leva até o cartão. Nós a escondemos, e o destaque
-/// abre na hora; se não der para escondê-la, ele espera este tempo, que é o que ela dura (medido em vídeo).
+/// Quanto dura a cartinha que o jogo mostra no centro (medido em vídeo).
 pub const LAND: f32 = 0.5;
 /// Brilho do cartão que acabou de receber um campeão.
-pub const LOCK: f32 = 0.8;
+pub const LOCK: f32 = 0.5;
 /// Quanto sobe o cartão selecionado na troca.
 const LIFT: f32 = 12.0;
 /// Faixas do degradê do cartão da vez.
@@ -285,7 +282,10 @@ pub fn hold_guess(ctx: &mut StableClient<'_>, slot: &str, art: bool) {
     ctx.ui_set_properties(&format!("{root}.pill"), "x: 6px; width: 148px;");
     ctx.ui_set_properties(&format!("{root}.pill.chance"), "x: 110px;");
     if art {
-        ctx.ui_set_properties(&format!("{root}.face"), &format!("y: {AWAY}px;"));
+        // `cover` é a caixa escura que tapa o desenho do jogo: sobre a nossa arte, era um buraco.
+        for node in ["face", "cover"] {
+            ctx.ui_set_properties(&format!("{root}.{node}"), &format!("y: {AWAY}px;"));
+        }
     }
 }
 
@@ -564,9 +564,9 @@ pub fn animate_selected(ctx: &mut StableClient<'_>, s: usize, i: usize, t: f32) 
 /// Campeão confirmado: clarão dourado, moldura e uma linha que desce. Em `t` = LOCK tudo já está apagado.
 pub fn animate_lock(ctx: &mut StableClient<'_>, s: usize, i: usize, t: f32) {
     let card = card(s, i);
-    paint(ctx, &format!("{card}.flash"), GOLD, 0.5 * (1.0 - ease(t / 0.45)));
-    paint(ctx, &format!("{card}.lock"), GOLD, 1.0 - smooth((t - 0.3) / (LOCK - 0.3)));
-    let k = smooth(t / 0.55);
+    paint(ctx, &format!("{card}.flash"), GOLD, 0.5 * (1.0 - ease(t / 0.3)));
+    paint(ctx, &format!("{card}.lock"), GOLD, 1.0 - smooth((t - 0.15) / (LOCK - 0.15)));
+    let k = smooth(t / 0.4);
     ctx.ui_set_properties(&format!("{card}.scan"), &format!("y: {}px; color: #ffffff{};", (k * (CARD_H - 3.0)).round(), hex(0.8 * (1.0 - k))));
 }
 
@@ -587,6 +587,16 @@ impl Show {
 
     fn path(&self) -> String {
         format!("main.{}", self.id())
+    }
+
+    /// Segundo em que começa a fechar.
+    fn place(&self) -> f32 {
+        OPEN + if self.card.is_some() { HOLD_PICK } else { HOLD_BAN }
+    }
+
+    /// Duração total.
+    pub fn length(&self) -> f32 {
+        self.place() + CLOSE
     }
 
     /// Posição e largura com a arte aberta em `open` (0 a 1). A escolha sai do cartão; o ban, da ponta da tela.
@@ -670,30 +680,31 @@ fn splash_source(show: &Show, champ: &str, player: &str) -> String {
 }
 
 /// Quanto a arte está aberta em `t` segundos: 0 = do tamanho do cartão, 1 = sobre os cinco.
-fn splash_open(t: f32) -> f32 {
-    if t < PLACE { ease(t / OPEN) } else { 1.0 - smooth((t - PLACE) / CLOSE) }
+fn splash_open(t: f32, place: f32) -> f32 {
+    if t < place { ease(t / OPEN) } else { 1.0 - smooth((t - place) / CLOSE) }
 }
 
 /// Posição e tamanho da imagem no quadro de largura `w`, com o zoom que assenta enquanto ela fica aberta.
-fn splash_image(w: f32, face: f32, t: f32) -> (f32, f32, f32, f32) {
+fn splash_image(w: f32, face: f32, t: f32, place: f32) -> (f32, f32, f32, f32) {
     let (x, y, iw, ih) = art_rect(w, face);
-    let zoom = 1.0 + 0.1 * (1.0 - ease(t / PLACE));
+    let zoom = 1.0 + 0.1 * (1.0 - ease(t / place));
     let (cx, cy) = (w / 2.0, CARD_H / 2.0);
     (cx + (x - cx) * zoom, cy + (y - cy) * zoom, iw * zoom, ih * zoom)
 }
 
-/// Um quadro do destaque: a arte cobre os cinco cartões. A da escolha se dissolve de volta no dela; a do ban
+/// Um quadro do destaque: a arte cobre os cinco cartões. A da escolha encolhe de volta para o dela; a do ban
 /// perde a cor e se recolhe para a ponta.
 pub fn animate_splash(ctx: &mut StableClient<'_>, show: &Show, t: f32) {
     let (s, root, face, ban) = (show.side, show.path(), art::face(&show.art), show.card.is_none());
     let accent = if ban { BAN } else { GOLD };
-    let open = splash_open(t);
-    let close = ((t - PLACE) / CLOSE).clamp(0.0, 1.0);
-    let alpha = if ban { 1.0 } else { 1.0 - smooth((close - 0.3) / 0.7) };
+    let open = splash_open(t, show.place());
+    let close = ((t - show.place()) / CLOSE).clamp(0.0, 1.0);
+    // A escolha encolhe até o cartão, que já tem a mesma arte: some só no fim, para o nome aparecer sem salto.
+    let alpha = if ban { 1.0 } else { 1.0 - smooth((close - 0.75) / 0.25) };
     let (x, w) = show.frame(open);
     ctx.ui_set_properties(&root, &format!("x: {x}px; width: {w}px;"));
     paint(ctx, &format!("{root}.bg"), TINTS[s], alpha);
-    let image = splash_image(w, face, t);
+    let image = splash_image(w, face, t, show.place());
     ctx.ui_set_properties(&format!("{root}.pic"), &format!("width: {w}px; color: #ffffff{}; {}", hex(alpha), crop(w, image)));
     if ban {
         // A linha corta a arte da esquerda para a direita e leva a cor embora.
@@ -710,7 +721,7 @@ pub fn animate_splash(ctx: &mut StableClient<'_>, show: &Show, t: f32) {
         ctx.ui_set_properties(&format!("{root}.w{b}"), &format!("x: {}px; width: {}px;", from.round(), (to - from).round()));
     }
     paint(ctx, &format!("{root}.flash"), "#ffffff", 0.7 * (1.0 - ease(t / 0.25)));
-    paint(ctx, &format!("{root}.frame"), accent, 0.9 * alpha);
+    paint(ctx, &format!("{root}.frame"), accent, 0.9);
 
     // Texto: entra deslizando, um depois do outro, e sai antes de a arte fechar.
     let out = smooth(close / 0.45);
@@ -758,15 +769,19 @@ mod tests {
 
     #[test]
     fn splash_opens_holds_and_closes() {
-        assert_eq!(splash_open(0.0), 0.0);
-        assert_eq!(splash_open(OPEN + 0.1), 1.0);
-        assert_eq!(splash_open(PLACE), 1.0);
-        assert!(splash_open(SPLASH) < 0.001);
-        for f in 0..=150 {
-            let t = f as f32 / 100.0;
-            let w = CARD_W + (ROW_W - CARD_W) * splash_open(t);
-            let (x, y, iw, ih) = splash_image(w, 0.2, t);
-            assert!(x <= 0.01 && x + iw >= w - 0.01 && y <= 0.01 && y + ih >= CARD_H - 0.01, "t {t}");
+        for card in [Some(2), None] {
+            let show = Show { side: 0, card, art: String::new() };
+            let place = show.place();
+            assert_eq!(splash_open(0.0, place), 0.0);
+            assert_eq!(splash_open(OPEN + 0.1, place), 1.0);
+            assert_eq!(splash_open(place, place), 1.0);
+            assert!(splash_open(show.length(), place) < 0.001);
+            for f in 0..=150 {
+                let t = f as f32 / 100.0;
+                let w = CARD_W + (ROW_W - CARD_W) * splash_open(t, place);
+                let (x, y, iw, ih) = splash_image(w, 0.2, t, place);
+                assert!(x <= 0.01 && x + iw >= w - 0.01 && y <= 0.01 && y + ih >= CARD_H - 0.01, "t {t}");
+            }
         }
     }
 
