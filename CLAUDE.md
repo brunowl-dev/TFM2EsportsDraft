@@ -3,9 +3,9 @@
 Ideia do autor (2026-12-26): a tela de escolha e banimento (ban/pick) do **Teamfight Manager 2** no estilo das transmissões
 de LoL, com o visual de cada liga, como o `../EsportsScoreboards` faz com a partida. Nome da pasta provisório.
 
-**Estado (2026-12-26, v0.4.5): instalada, ainda não vista no jogo.** O vídeo da v0.4.2 mostrou entrada, destaque, vez e troca
-funcionando, com três defeitos que a v0.4.5 tenta corrigir: artes sumindo na troca, cartões do adversário vazios na troca e o
-"Advanced Stats" em cima dos cartões. O que acontece vai para `%APPDATA%\TFM2EsportsDraft\mod.log` (`recusado` =
+**Estado (2026-12-26, v0.4.6): instalada, ainda não vista no jogo.** O vídeo da v0.4.5 confirmou: artes ficam nos cartões durante as
+trocas do time do jogador, destaque depois da cartinha, volta à lista na vez dele e "Advanced Stats" no lugar. A v0.4.6 muda os cartões
+do adversário na troca e o botão "Matchups / Synergy". O que acontece vai para `%APPDATA%\TFM2EsportsDraft\mod.log` (`recusado` =
 propriedade que o jogo não aceitou; `posicoes` = onde cada nó ficou; `escolha ... sem par` = campeão não identificado).
 View Plus e `bp_board` devem ficar desligados. Repositório (público): https://github.com/brunowl-dev/TFM2EsportsDraft
 Ler o CLAUDE.md do `../EsportsScoreboards` para as regras da API, da letra nítida e do pixel art.
@@ -42,12 +42,14 @@ liberou rodar o `install.bat` quando for preciso.
   O recorte é centrado no rosto (`FACES`, medido para o pacote do autor e o original); em outro pacote, no meio.
   `ModData\illust` (imagens soltas do View Plus) não serve: não é pasta de mod.
 - Quem escolheu o quê: o número que o jogo mostra na grade é a ordem da escolha, e os cartões se enchem nessa ordem.
-- **Nunca remover um nó com imagem de mod** (`ui_remove_node`): as outras imagens de mod na tela somem (visto no vídeo da v0.4.2, nas
-  trocas). Só esconder: uma imagem por campeão em cada cartão. Criar imagens não causa isso.
+- **Nunca remover um nó com imagem de mod** (`ui_remove_node`): as outras imagens de mod na tela somem (visto no vídeo da v0.4.2;
+  sem remover, na v0.4.5, nenhuma sumiu). Só esconder: uma imagem por campeão em cada cartão. Criar imagens não causa isso.
 - **Recorte da arte:** `rect` da própria imagem, em frações (0 a 1).
-- **Cartinha da escolha:** o jogo mostra uma no centro, que pousa no cartão em cerca de 1 s; o destaque começa aí (`LAND`). O nó dela não
-  foi identificado (suspeita: `banpick_showcase_card`): o log lista os nós visíveis (`visiveis em`) na primeira escolha.
-- Na troca, o jogo esconde a ordem do adversário ("?"). Lemos o palpite do Drafter's Toolbox, se estiver ligado (`drafters_toolkit_read`: nome ou tamanho do desenho).
+- **Cartinha da escolha:** o jogo mostra uma no centro, que pousa no cartão em cerca de 1 s; o destaque começa aí (`LAND`). Ela não
+  é filha de `main`; não precisamos escondê-la.
+- Na troca, o jogo esconde a ordem do adversário ("?"). Os cartões ficam na ordem das escolhas, corrigida pelos palpites do Drafter's
+  Toolbox (`drafters_toolkit_read`: nome ou tamanho do desenho) quando existem (`arrange`). Ele os tira das falas do analista, só em
+  inglês, e no vídeo da v0.4.5 eles sumiram no meio da troca.
 - Na troca, o palco sai e só fica a tela de troca (pedido do autor).
 - Na troca, os campeões mudam de cartão. A API não diz quais; reconhecemos pelo tamanho do desenho do jogo, que varia por campeão. Dois
   do mesmo tamanho no time = desenho do jogo.
@@ -107,7 +109,8 @@ Conferido nos arquivos do jogo; **nada testado no jogo**:
 - **Ban/Pick View Plus** (3846486638), que o autor usa: substitui `layout`, `blue_pick_slot` e `red_pick_slot`, e mostra as artes.
   Ele estava ligado junto com o `bp_board` em 2026-12-26: os dois mexem na mesma tela.
 - As artes do autor vêm do Pixel Base Game Illustration (3833392540): `BanPickIllust/<campeão>.png`, 1140x696.
-- O botão "Advanced Stats" é do Drafter's Toolbox (`drafters_toolkit_adv_button`, provavelmente dentro de `main.bottom`): nós o movemos (`hold_toolbox`).
+- Botões de outros mods em `main.bottom`: "Advanced Stats" (Drafter's Toolbox, `drafters_toolkit_adv_button`) e "Matchups / Synergy"
+  (Lane Rules, nome do nó no log). Os cartões os cobririam: `hold_buttons` os move.
 - Draft Brain, Lane Lock e Drafter's Toolbox também atuam nessa fase: testar junto.
 
 ## Dúvidas para o primeiro protótipo

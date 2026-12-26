@@ -99,6 +99,8 @@ struct State {
     /// Cartões preenchidos e o campeão de cada um, se já identificado.
     done: [Vec<bool>; 2],
     champs: [Vec<Option<String>>; 2],
+    /// `champs` como estava antes da troca: a ordem das escolhas.
+    order: [Vec<Option<String>>; 2],
     /// Tamanho do desenho de cada campeão escolhido: ver `board::icon_size`.
     sizes: [Vec<(String, (f32, f32))>; 2],
     step: String,
@@ -115,10 +117,6 @@ struct State {
     swap_rows: usize,
     /// Quantos registros de posição já foram para o log nesta tela.
     dumps: u32,
-    /// Segundos em que os nós visíveis vão para o log: durante e depois da cartinha da primeira escolha.
-    showcase_log: Option<Vec<f32>>,
-    /// Segundo em que a troca abriu, até o Toolbox ir para o log.
-    toolbox_log: Option<f32>,
 }
 
 struct Client {
@@ -188,21 +186,9 @@ impl StableExtension for Client {
         if due(&mut st.checked, CHECK) {
             if st.swap {
                 self.follow_swap(ctx, st, t);
-                if st.toolbox_log.is_some_and(|from| t - from > 6.0) {
-                    st.toolbox_log = None;
-                    for node in board::toolbox_nodes(ctx, "main").iter().filter(|n| n.ends_with("adv_button")) {
-                        log_line(&format!("  botao do toolbox {node}: {:?}", ctx.ui_node_rect(node)));
-                    }
-                    for slot in st.slots.iter().flatten() {
-                        for node in board::toolbox_nodes(ctx, slot) {
-                            log_line(&format!("  toolbox {node}: texto={:?} visivel={:?} rect={:?}", ctx.ui_text(&node), ctx.ui_visible(&node), ctx.ui_node_rect(&node)));
-                        }
-                    }
-                }
             } else {
                 self.update_cards(ctx, st, t);
                 update_turn(ctx, st);
-                log_showcase(ctx, st, t);
             }
         }
         if st.swap {
@@ -216,7 +202,7 @@ impl StableExtension for Client {
             board::hold_slots(ctx, slots);
         }
         board::hold_hints(ctx);
-        board::hold_toolbox(ctx, st.swap);
+        board::hold_buttons(ctx, st.swap);
         animate(ctx, st, t, stage, covered);
         st.last = t;
     }
@@ -344,7 +330,7 @@ fn start_swap(ctx: &mut StableClient<'_>, st: &mut State, t: f32) {
         }
     }
     board::move_tools(ctx);
-    st.toolbox_log = Some(t);
+    st.order = st.champs.clone();
     log_line(&format!("troca: tamanhos={:?}", st.sizes));
 }
 
@@ -432,7 +418,6 @@ impl Client {
                     st.locks.push((s, i, start));
                 }
                 st.champs[s][i] = Some(champ);
-                st.showcase_log.get_or_insert_with(|| vec![t + 2.5, t + 1.3, t + 0.5]);
             }
         }
     }
@@ -444,6 +429,11 @@ impl Client {
     /// Na troca, os campeões mudam de cartão, e a API não diz qual foi para onde.
     fn follow_swap(&self, ctx: &mut StableClient<'_>, st: &mut State, t: f32) {
         for s in 0..2 {
+            // O jogo esconde a ordem do adversário ("?") até ele confirmar.
+            let guesses: Vec<_> = st.slots[s].iter().map(|slot| {
+                board::toolbox_guess(ctx, slot).and_then(|(text, size)| champ_by_guess(&st.sizes[s], &text, size))
+            }).collect();
+            let expected = arrange(&st.order[s], &guesses);
             for i in 0..st.slots[s].len().min(5) {
                 let Some(size) = board::icon_size(ctx, &st.slots[s][i]) else { continue };
                 // O jogo estreita o desenho enquanto vira o cartão: espera parar.
@@ -451,11 +441,7 @@ impl Client {
                     continue;
                 }
                 let hidden = !st.sizes[s].iter().any(|(_, k)| same_size(*k, size));
-                let champ = if hidden {
-                    board::toolbox_guess(ctx, &st.slots[s][i]).and_then(|(text, size)| champ_by_guess(&st.sizes[s], &text, size))
-                } else {
-                    champ_by_size(&st.sizes[s], size)
-                };
+                let champ = if hidden { expected.get(i).cloned().flatten() } else { champ_by_size(&st.sizes[s], size) };
                 if champ == st.champs[s][i] {
                     continue;
                 }
@@ -488,28 +474,27 @@ fn champ_by_size(sizes: &[(String, (f32, f32))], size: (f32, f32)) -> Option<Str
     }
 }
 
+/// Campeões do adversário enquanto a troca dele está escondida: cada palpite no seu cartão, e o resto na ordem
+/// das escolhas. Sem palpite nenhum, nada muda.
+fn arrange(order: &[Option<String>], guesses: &[Option<String>]) -> Vec<Option<String>> {
+    let mut left: Vec<&String> = order.iter().flatten().collect();
+    let mut out: Vec<Option<String>> = guesses.iter().map(|guess| {
+        let k = left.iter().position(|c| Some(*c) == guess.as_ref())?;
+        Some(left.remove(k).clone())
+    }).collect();
+    let mut left = left.into_iter();
+    for empty in out.iter_mut().filter(|c| c.is_none()) {
+        *empty = left.next().cloned();
+    }
+    out
+}
+
 /// O Toolbox escreve o nome no idioma do jogo, ou só a rota. Em inglês, o nome é o id do campeão com espaços;
 /// senão, vale o tamanho do desenho.
 fn champ_by_guess(sizes: &[(String, (f32, f32))], text: &str, size: (f32, f32)) -> Option<String> {
     let id = text.trim().to_lowercase().replace([' ', '-'], "_");
     let named = sizes.iter().find(|(c, _)| c.to_lowercase() == id).map(|(c, _)| c.clone());
     named.or_else(|| champ_by_size(sizes, size))
-}
-
-/// Para descobrir o nó da cartinha do jogo: o que estiver visível nela e não depois.
-fn log_showcase(ctx: &StableClient<'_>, st: &mut State, t: f32) {
-    let Some(times) = &mut st.showcase_log else { return };
-    if !times.last().is_some_and(|at| t >= *at) {
-        return;
-    }
-    times.pop();
-    log_line(&format!("visiveis em {t:.1}:"));
-    for name in ctx.ui_child_names("main") {
-        let path = format!("main.{name}");
-        if ctx.ui_visible(&path) == Some(true) {
-            log_line(&format!("  {name}: {:?} filhos={}", ctx.ui_node_rect(&path), ctx.ui_child_count(&path).unwrap_or(0)));
-        }
-    }
 }
 
 /// Posições reais, para conferir o layout pelo log.
@@ -531,10 +516,9 @@ fn dump(ctx: &StableClient<'_>, st: &State) {
     for n in nodes {
         log_line(&format!("  {n}: visivel={:?} rect={:?}", ctx.ui_visible(&n), ctx.ui_node_rect(&n)));
     }
-    for parent in ["main", "main.bottom"] {
-        for name in ctx.ui_child_names(parent).iter().filter(|n| n.contains("toolkit")) {
-            log_line(&format!("  toolbox {parent}.{name}: {:?}", ctx.ui_node_rect(&format!("{parent}.{name}"))));
-        }
+    // Botões de outros mods, que os cartões podem cobrir.
+    for name in ctx.ui_child_names("main.bottom") {
+        log_line(&format!("  main.bottom.{name}: {:?}", ctx.ui_node_rect(&format!("main.bottom.{name}"))));
     }
     for side in SIDES {
         for table in [format!("main.bottom.{side}_side.bans"), format!("main.swap.{side}_table")] {
@@ -565,6 +549,15 @@ mod tests {
         assert_eq!(champ_by_guess(&sizes, "Gladiator", (99.0, 171.0)).as_deref(), Some("gladiator"));
         assert_eq!(champ_by_guess(&sizes, "Mid", (129.0, 165.0)).as_deref(), Some("dual_blader"));
         assert_eq!(champ_by_guess(&sizes, "Mid", (99.0, 171.0)), None);
+    }
+
+    #[test]
+    fn hidden_swap_keeps_the_picks_on_screen() {
+        let some = |names: &[&str]| names.iter().map(|n| (!n.is_empty()).then(|| n.to_string())).collect::<Vec<_>>();
+        let order = some(&["a", "b", "c"]);
+        assert_eq!(arrange(&order, &some(&["", "", ""])), order);
+        assert_eq!(arrange(&order, &some(&["c", "", ""])), some(&["c", "a", "b"]));
+        assert_eq!(arrange(&order, &some(&["c", "c", "x"])), some(&["c", "a", "b"]));
     }
 
     #[test]

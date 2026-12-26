@@ -235,15 +235,28 @@ pub fn move_tools(ctx: &mut StableClient<'_>) {
     }
 }
 
-/// Botão "Advanced Stats" do Drafter's Toolbox: ele o põe onde agora ficam os cartões. Vai para o lado das
-/// ferramentas do técnico; na troca, para cima delas.
-pub fn hold_toolbox(ctx: &mut StableClient<'_>, swap: bool) {
-    let (x, y) = if swap { (4.0, 600.0) } else { (480.0, 778.0) };
-    for (parent, top) in [("main", 0.0), ("main.bottom", TOP)] {
-        let path = format!("{parent}.drafters_toolkit_adv_button");
-        if ctx.ui_exists(&path) {
-            ctx.ui_set_properties(&path, &format!("x: {x}px; y: {}px;", y - top));
+/// O que o jogo põe em `main.bottom`; o resto é de outros mods.
+const BOTTOM: [&str; 5] = ["matchup", "blue_side", "red_side", "vs", "need_win"];
+
+/// Botões de outros mods que ficavam na faixa de baixo, onde agora estão os cartões: "Advanced Stats"
+/// (Drafter's Toolbox) e "Matchups / Synergy" (Lane Rules). Vão para os lados do nosso botão; na troca, para as
+/// laterais.
+pub fn hold_buttons(ctx: &mut StableClient<'_>, swap: bool) {
+    for name in ctx.ui_child_names("main.bottom") {
+        if BOTTOM.contains(&name.as_str()) || name.starts_with("dr_") || name == "drafters_toolkit_roles" {
+            continue;
         }
+        let path = format!("main.bottom.{name}");
+        // Só o que tem tamanho de botão: uma janela aberta por ele fica onde está.
+        let Some(r) = ctx.ui_node_rect(&path).filter(|r| r.2 > 0.0 && r.2 <= 200.0 && r.3 <= 50.0) else { continue };
+        let left = name == "drafters_toolkit_adv_button";
+        let (x, y) = match (left, swap) {
+            (true, false) => (480.0, 778.0),
+            (true, true) => (4.0, 600.0),
+            (false, false) => (1440.0 - r.2, 778.0),
+            (false, true) => (1916.0 - r.2, 600.0),
+        };
+        ctx.ui_set_properties(&path, &format!("anchor_x: 0; pivot_x: 0; anchor_y: 0; pivot_y: 0; x: {x}px; y: {}px;", y - TOP));
     }
 }
 
@@ -380,23 +393,6 @@ pub fn toolbox_guess(ctx: &StableClient<'_>, slot: &str) -> Option<(String, (f32
     let root = format!("{slot}.{GUESS}");
     let size = ctx.ui_node_rect(&format!("{root}.face.icon")).map(|r| (r.2, r.3))?;
     Some((ctx.ui_text(&format!("{root}.pill.lane")).unwrap_or_default(), size))
-}
-
-/// Tudo que o Toolbox pendurou no cartão do jogo.
-pub fn toolbox_nodes(ctx: &StableClient<'_>, slot: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut queue = vec![(slot.to_string(), false)];
-    while let Some((path, ours)) = queue.pop() {
-        for name in ctx.ui_child_names(&path) {
-            let hit = ours || name.contains("toolkit");
-            let child = format!("{path}.{name}");
-            if hit {
-                out.push(child.clone());
-            }
-            queue.push((child, hit));
-        }
-    }
-    out
 }
 
 /// Recorte da arte para um quadro de largura `w`: posição e tamanho da imagem (1140x696), indo do cartão em
