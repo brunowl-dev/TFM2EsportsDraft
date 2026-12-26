@@ -605,12 +605,16 @@ fn champ_by_guess(sizes: &[(String, (f32, f32))], text: &str, size: (f32, f32)) 
     named.or_else(|| champ_by_size(sizes, size))
 }
 
+const AUTO: &str = "dr_auto";
+
 /// Retângulos dos desenhos dos dois times: do nó e do conteúdo.
 fn log_icons(ctx: &StableClient<'_>, st: &State) {
     for slot in st.slots.iter().flatten() {
         let icon = format!("{slot}.done.champion.icon");
         log_line(&format!("  {icon}: {:?} conteudo={:?}", ctx.ui_node_rect(&icon), ctx.ui_contents_rect(&icon)));
     }
+    let auto = format!("main.{AUTO}");
+    log_line(&format!("  controle: {:?} conteudo={:?}", ctx.ui_node_rect(&auto), ctx.ui_contents_rect(&auto)));
 }
 
 /// Todo texto que houver dentro de um nó.
@@ -636,10 +640,23 @@ fn mentions(doc: &str, name: &str) -> Vec<String> {
 /// Também testa se o desenho com tamanho automático fica do tamanho da folha, que é de cada campeão.
 fn find_names(ctx: &mut StableClient<'_>, st: &State, s: usize) {
     log_line(&format!("busca do nome: {:?}", st.champs[s]));
-    for slot in &st.slots[s] {
+    for slot in st.slots.iter().flatten() {
         log_texts(ctx, slot);
     }
-    log_texts(ctx, &format!("main.swap.{}_table", SIDES[s]));
+    for side in SIDES {
+        log_texts(ctx, &format!("main.swap.{side}_table"));
+    }
+    // Se o cartão mostrar o domínio do jogador com o campeão, a ficha dele diz qual é.
+    for id in ctx.athlete_ids() {
+        let name = ctx.athlete_name(id).unwrap_or_default().trim().to_string();
+        if name.is_empty() || !st.names[s].iter().any(|n| n.trim().ends_with(&name)) {
+            continue;
+        }
+        let doc = ctx.record_get_json(RecordKindV1::Athlete, id, "").unwrap_or_default();
+        for (champ, _) in &st.sizes[s] {
+            log_line(&format!("  ficha {name} {champ}: {:?}", mentions(&doc, champ)));
+        }
+    }
     use RecordKindV1::*;
     for kind in [Match, MatchPractice, MatchNormal, MatchReplay, SoloRankMatch, MatchSoloRank] {
         let ids = ctx.record_ids(kind);
@@ -653,10 +670,14 @@ fn find_names(ctx: &mut StableClient<'_>, st: &State, s: usize) {
         }
     }
     log_icons(ctx, st);
-    for (slot, _) in st.slots[s].iter().zip(&st.champs[s]).filter(|(_, c)| c.is_some()) {
-        let ok = ctx.ui_set_properties(&format!("{slot}.done.champion.icon"), "width: auto; height: auto;");
-        log_line(&format!("  auto {slot}: {ok}"));
+    for (i, (slot, _)) in st.slots[s].iter().zip(&st.champs[s]).enumerate().filter(|(_, (_, c))| c.is_some()) {
+        let props = ["width: auto; height: auto;", "width: auto;"][i % 2];
+        let ok = ctx.ui_set_properties(&format!("{slot}.done.champion.icon"), props);
+        log_line(&format!("  auto {slot}: {props} {ok}"));
     }
+    // Controle: uma folha conhecida (1264x52), em um nó que o jogo não reescreve.
+    let source = format!(r##"{AUTO}:image {{ x: -9000px; width: auto; height: auto; source: "asset/base/aseprite_resources/champions/nightmare#sheet"; ignore_event: true; }}"##);
+    log_line(&format!("  controle: {}", ctx.ui_spawn_source("main", &source)));
 }
 
 /// Posições reais, para conferir o layout pelo log.
