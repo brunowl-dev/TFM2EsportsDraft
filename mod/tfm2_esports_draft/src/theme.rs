@@ -2,8 +2,8 @@
 //! %APPDATA%\TFM2EsportsDraft\config.ini. Lido a cada draft novo: trocar com a tela aberta exigiria remover nós com
 //! imagem de mod, e isso apaga as outras (ver `board::set_art`).
 
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::LazyLock;
+use std::collections::HashSet;
+use std::sync::{LazyLock, RwLock};
 
 /// Vetor por lado: azul = 0, vermelho = 1. Degradê: de cima para baixo. Cores sem a transparência, fora `sep`.
 #[derive(Debug)]
@@ -30,13 +30,41 @@ pub struct Theme {
 }
 
 pub static THEMES: LazyLock<Vec<Theme>> = LazyLock::new(|| include_str!("themes.tsv").lines().skip(1).filter_map(parse).collect());
-static CURRENT: AtomicUsize = AtomicUsize::new(0);
+static CURRENT: RwLock<Option<&'static Theme>> = RwLock::new(None);
+/// Logos dos visuais do jogador que já existiam quando o jogo abriu: é quando ele carrega as imagens.
+static USER_LOGOS: LazyLock<HashSet<String>> = LazyLock::new(|| {
+    let table = custom_table();
+    let dir = std::path::Path::new(table.lines().next().unwrap_or_default());
+    let ids = table.lines().skip(1).filter_map(|l| l.split('\t').next()).filter(|id| is_user(id));
+    ids.filter(|id| dir.join(format!("logo_{id}.png")).exists()).map(String::from).collect()
+});
+/// Fontes que o mod leva.
+const FONTS: [&str; 4] = ["barlow", "barlow_condensed", "bebas_neue", "encode_expanded"];
+/// Prefixo dos visuais criados no seletor.
+const USER: &str = "user_";
+
+fn is_user(id: &str) -> bool {
+    id.strip_prefix(USER).is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+}
+
+/// Gravada pelo seletor: a primeira linha é a pasta das logos; as outras, no formato do themes.tsv.
+fn custom_table() -> String {
+    std::fs::read_to_string(crate::data_dir().join("custom.tsv")).unwrap_or_default()
+}
+
+/// No `init`: ver `USER_LOGOS`.
+pub fn start() {
+    crate::log_line(&format!("visuais do jogador com logo: {}", USER_LOGOS.len()));
+}
 
 /// None = coluna faltando ou cor inválida.
 fn parse(line: &'static str) -> Option<Theme> {
     let c: [&'static str; 22] = line.split('\t').collect::<Vec<_>>().try_into().ok()?;
     let color = |c: &'static str, len: usize| (c.len() == len && c.starts_with('#') && c[1..].chars().all(|x| x.is_ascii_hexdigit())).then_some(c);
     let rgb = |i: usize| color(c[i], 7);
+    if !FONTS.contains(&c[2]) || !FONTS.contains(&c[3]) {
+        return None;
+    }
     Some(Theme {
         id: c[0],
         font: c[2],
@@ -56,18 +84,31 @@ fn parse(line: &'static str) -> Option<Theme> {
 }
 
 pub fn current() -> &'static Theme {
-    &THEMES[CURRENT.load(Ordering::Relaxed)]
+    CURRENT.read().ok().and_then(|t| *t).unwrap_or(&THEMES[0])
+}
+
+/// Imagem da liga, ou do jogador. None = o visual não tem.
+pub fn logo() -> Option<String> {
+    let id = current().id;
+    (id != THEMES[0].id && (!is_user(id) || USER_LOGOS.contains(id))).then(|| format!("asset/{}/ui/logo_{id}", crate::MOD_ID))
 }
 
 /// Sem escolha, ou com um id que não existe, vale o primeiro da tabela.
-fn chosen(config: &str) -> usize {
+fn chosen(config: &str, custom: &str) -> &'static Theme {
     let id = config.lines().filter_map(|l| l.trim_start_matches('\u{feff}').split_once('=')).find(|(k, _)| k.trim() == "theme").map_or("", |(_, v)| v.trim());
-    THEMES.iter().position(|t| t.id == id).unwrap_or(0)
+    if is_user(id) {
+        // A linha fica na memória até o jogo fechar: umas centenas de bytes por draft.
+        let row = custom.lines().skip(1).find(|l| l.split('\t').next() == Some(id)).map(|l| &*l.to_string().leak());
+        return row.and_then(parse).map_or(&THEMES[0], |t| Box::leak(Box::new(t)));
+    }
+    THEMES.iter().find(|t| t.id == id).unwrap_or(&THEMES[0])
 }
 
 pub fn load() {
     let config = std::fs::read_to_string(crate::data_dir().join("config.ini")).unwrap_or_default();
-    CURRENT.store(chosen(&config), Ordering::Relaxed);
+    if let Ok(mut now) = CURRENT.write() {
+        *now = Some(chosen(&config, &custom_table()));
+    }
     crate::log_line(&format!("visual: {}", current().id));
 }
 
@@ -85,7 +126,7 @@ pub fn mix(a: &str, b: &str, k: f32) -> String {
 /// Para os testes passarem por todos.
 #[cfg(test)]
 pub fn choose(i: usize) {
-    CURRENT.store(i, Ordering::Relaxed);
+    *CURRENT.write().unwrap() = Some(&THEMES[i]);
 }
 
 #[cfg(test)]
@@ -107,9 +148,30 @@ mod tests {
 
     #[test]
     fn unknown_theme_is_the_first() {
-        assert_eq!(THEMES[chosen("theme=lck\r\n")].id, "lck");
-        assert_eq!(THEMES[chosen("\u{feff}theme = msi")].id, "msi");
-        assert_eq!((chosen(""), chosen("theme=nada")), (0, 0));
+        let id = |config| chosen(config, "").id;
+        assert_eq!((id("theme=lck\r\n"), id("\u{feff}theme = msi")), ("lck", "msi"));
+        assert_eq!((id(""), id("theme=nada"), id("theme=user_1")), ("broadcast", "broadcast", "broadcast"));
+    }
+
+    #[test]
+    fn custom_theme_comes_from_the_players_table() {
+        let row = include_str!("themes.tsv").lines().find(|l| l.starts_with("lck")).unwrap().replacen("lck", "user_2", 1);
+        let table = format!("C:\\mod\\ui\r\n{row}\r\n");
+        assert_eq!(chosen("theme=user_2", &table).id, "user_2");
+        assert_eq!(chosen("theme=user_3", &table).id, "broadcast");
+        // Linha estragada: fonte que não existe.
+        assert_eq!(chosen("theme=user_2", &table.replace("encode_expanded", "arial")).id, "broadcast");
+        assert!(is_user("user_12") && !is_user("user_") && !is_user("user_../x") && !is_user("lck"));
+    }
+
+    /// Confere o que o seletor gravou nesta máquina: `cargo test players_table -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn reads_the_players_table() {
+        let table = custom_table();
+        for id in table.lines().skip(1).filter_map(|l| l.split('\t').next()) {
+            println!("{:?} logo={}", chosen(&format!("theme={id}"), &table), USER_LOGOS.contains(id));
+        }
     }
 
     #[test]

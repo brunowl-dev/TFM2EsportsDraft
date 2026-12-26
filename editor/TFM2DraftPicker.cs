@@ -18,7 +18,7 @@ namespace TFM2DraftPicker
 {
     static class Config
     {
-        static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TFM2EsportsDraft");
+        public static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TFM2EsportsDraft");
         static string FilePath { get { return Path.Combine(Dir, "config.ini"); } }
 
         public static string Theme
@@ -153,10 +153,17 @@ namespace TFM2DraftPicker
     public class PickerForm : Form
     {
         readonly List<ThemeCard> cards = new List<ThemeCard>();
+        readonly Panel list = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
+        readonly Button edit, delete;
+        readonly string ui;
+        readonly string[] keys;
+        readonly List<Dictionary<string, string>> builtIn = new List<Dictionary<string, string>>();
+        readonly Dictionary<string, FontFamily> fonts = new Dictionary<string, FontFamily>();
+        List<CustomTheme> custom;
         readonly Label status = new Label { AutoSize = true, Location = new Point(12, 7) };
         readonly List<PrivateFontCollection> loaded = new List<PrivateFontCollection>(); // vivas enquanto a janela existir
 
-        static string L(string pt, string en, string ko, string zh)
+        public static string L(string pt, string en, string ko, string zh)
         {
             switch (CultureInfo.CurrentUICulture.TwoLetterISOLanguageName)
             {
@@ -166,6 +173,9 @@ namespace TFM2DraftPicker
                 default: return en;
             }
         }
+
+        /// Pela memória: Image.FromFile travaria o arquivo enquanto a janela estivesse aberta.
+        public static Image ReadImage(string path) { return Image.FromStream(new MemoryStream(File.ReadAllBytes(path))); }
 
         public PickerForm()
         {
@@ -178,7 +188,7 @@ namespace TFM2DraftPicker
             StartPosition = FormStartPosition.CenterScreen;
 
             string mod = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
-            var fonts = new Dictionary<string, FontFamily>();
+            ui = Path.Combine(mod, "ui");
             foreach (string file in Directory.GetFiles(Path.Combine(mod, "font"), "*.ttf"))
             {
                 var c = new PrivateFontCollection();
@@ -190,24 +200,29 @@ namespace TFM2DraftPicker
             using (var r = new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("themes.tsv")))
                 rows = r.ReadToEnd().Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).Select(l => l.Split('\t')).ToArray();
 
-            var list = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
+            keys = rows[0];
             foreach (string[] row in rows.Skip(1))
             {
-                var theme = rows[0].Zip(row, (k, v) => new { k, v }).ToDictionary(p => p.k, p => p.v);
+                var theme = keys.Zip(row, (k, v) => new { k, v }).ToDictionary(p => p.k, p => p.v);
                 if (theme["id"] == "broadcast") theme["label"] = L("PADRÃO", "DEFAULT", "기본", "默认");
-                int i = cards.Count;
-                string logo = Path.Combine(mod, "ui", "logo_" + theme["id"] + ".png");
-                var card = new ThemeCard(theme, fonts, File.Exists(logo) ? Image.FromFile(logo) : null) { Location = new Point(12 + i % 2 * 790, i / 2 * 168) };
-                card.Click += delegate { Pick(card); };
-                cards.Add(card);
-                list.Controls.Add(card);
+                builtIn.Add(theme);
             }
 
-            var top = new Panel { Dock = DockStyle.Top, Height = 40 };
+            var top = new Panel { Dock = DockStyle.Top, Height = 48 };
+            Button create = MakeButton(L("Criar visual", "Create look", "디자인 만들기", "创建外观"), 170);
+            edit = MakeButton(L("Editar", "Edit", "편집", "编辑"), 110);
+            delete = MakeButton(L("Excluir", "Delete", "삭제", "删除"), 110);
+            create.Location = new Point(12, 9);
+            edit.Location = new Point(190, 9);
+            delete.Location = new Point(308, 9);
+            create.Click += delegate { Edit(null); };
+            edit.Click += delegate { Edit(SelectedCustom()); };
+            delete.Click += delegate { Delete(SelectedCustom()); };
+            top.Controls.AddRange(new Control[] { create, edit, delete });
             top.Controls.Add(new Label
             {
                 AutoSize = true,
-                Location = new Point(12, 10),
+                Location = new Point(436, 14),
                 Text = L("Clique em um visual. Ele vale a partir do próximo pick e ban, sem reiniciar o jogo.",
                     "Click a look. It applies from the next ban/pick on, with no need to restart the game.",
                     "디자인을 클릭하세요. 다음 밴픽부터 적용되며 게임을 다시 시작할 필요가 없습니다.",
@@ -218,23 +233,114 @@ namespace TFM2DraftPicker
             // O que ocupa o resto da janela entra primeiro.
             Controls.AddRange(new Control[] { list, top, bottom });
 
-            // Sem escolha, ou com id desconhecido, o mod usa o primeiro.
-            Mark(cards.FirstOrDefault(c => c.Theme["id"] == Config.Theme) ?? cards[0]);
+            custom = CustomTheme.LoadAll(keys, fonts.Keys);
+            // Uma atualização do mod pode apagar as logos do jogador, ou mudar a pasta.
+            if (custom.Count > 0) Try(() => { foreach (var t in custom) t.WriteLogo(ui); CustomTheme.SaveTable(custom, keys, ui); });
+            Fill();
             Rectangle area = Screen.PrimaryScreen.WorkingArea;
-            ClientSize = new Size(Math.Min(1594 + SystemInformation.VerticalScrollBarWidth, area.Width - 20), Math.Min(74 + (cards.Count + 1) / 2 * 168, area.Height - 60));
+            ClientSize = new Size(Math.Min(1594 + SystemInformation.VerticalScrollBarWidth, area.Width - 20), Math.Min(82 + (cards.Count + 1) / 2 * 168, area.Height - 60));
+        }
+
+        public static Button MakeButton(string text, int width)
+        {
+            var b = new Button { Text = text, Size = new Size(width, 30), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(44, 47, 66), ForeColor = Color.White };
+            b.FlatAppearance.BorderColor = Color.FromArgb(96, 100, 128);
+            return b;
+        }
+
+        ThemeCard BuiltIn(Dictionary<string, string> t)
+        {
+            string logo = Path.Combine(ui, "logo_" + t["id"] + ".png");
+            return new ThemeCard(t, fonts, File.Exists(logo) ? ReadImage(logo) : null);
+        }
+
+        ThemeCard Custom(CustomTheme t) { return new ThemeCard(t.Row, fonts, t.Logo); }
+
+        /// Os do jogador primeiro. Sem escolha, ou com id desconhecido, o mod usa o primeiro dos dele.
+        void Fill()
+        {
+            foreach (var c in cards) c.Dispose();
+            cards.Clear();
+            cards.AddRange(custom.Select(Custom));
+            cards.AddRange(builtIn.Select(BuiltIn));
+            for (int i = 0; i < cards.Count; i++)
+            {
+                ThemeCard card = cards[i];
+                card.Location = new Point(12 + i % 2 * 790, i / 2 * 168 + list.AutoScrollPosition.Y);
+                card.Click += delegate { Pick(card); };
+                list.Controls.Add(card);
+            }
+            Mark(cards.FirstOrDefault(c => c.Theme["id"] == Config.Theme) ?? cards[custom.Count]);
+        }
+
+        CustomTheme SelectedCustom()
+        {
+            ThemeCard card = cards.First(c => c.Selected);
+            return custom.FirstOrDefault(t => t.Row == card.Theme);
+        }
+
+        /// null = novo, a partir do visual em uso.
+        void Edit(CustomTheme old)
+        {
+            var row = new Dictionary<string, string>(cards.First(c => c.Selected).Theme);
+            if (old == null) { row["id"] = CustomTheme.NewId(custom); row["label"] = CustomTheme.DefaultName; }
+            var draft = new CustomTheme { Row = row, Logo = old == null ? null : old.Logo };
+            using (var f = new ThemeEditor(draft, Custom, fonts.Keys))
+                if (f.ShowDialog(this) == DialogResult.OK) Save(old, draft);
+        }
+
+        void Save(CustomTheme old, CustomTheme draft)
+        {
+            List<CustomTheme> next = old == null ? custom.Concat(new[] { draft }).ToList() : custom.Select(t => t == old ? draft : t).ToList();
+            bool saved = Try(() =>
+            {
+                Directory.CreateDirectory(Config.Dir);
+                draft.SaveLogo();
+                draft.WriteLogo(ui);
+                CustomTheme.SaveTable(next, keys, ui);
+                Config.Theme = draft.Id;
+            });
+            if (!saved) return;
+            custom = next;
+            Fill();
+            if (draft.Logo != null && (old == null || old.Logo != draft.Logo))
+                status.Text += L("  |  Reinicie o jogo para a logo aparecer.", "  |  Restart the game to see the logo.", "  |  로고는 게임을 다시 시작하면 나타납니다.", "  |  重启游戏后显示徽标。");
+        }
+
+        void Delete(CustomTheme t)
+        {
+            string ask = L("Excluir este visual? Não dá para desfazer.", "Delete this look? This cannot be undone.", "이 디자인을 삭제할까요? 되돌릴 수 없습니다.", "删除该外观？此操作无法撤销。");
+            if (MessageBox.Show(this, ask + "\n\n" + t.Row["label"], Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes) Remove(t);
+        }
+
+        void Remove(CustomTheme t)
+        {
+            List<CustomTheme> next = custom.Where(c => c != t).ToList();
+            // A tabela primeiro: se apagar a logo falhar, sobra só um arquivo sem uso.
+            if (!Try(() => { Config.Theme = builtIn[0]["id"]; CustomTheme.SaveTable(next, keys, ui); })) return;
+            custom = next;
+            Fill();
+            Try(() => t.Delete(ui));
         }
 
         void Mark(ThemeCard picked)
         {
             foreach (var c in cards) { c.Selected = c == picked; c.Invalidate(); }
             status.Text = L("Visual em uso: ", "Current look: ", "현재 디자인: ", "当前外观：") + picked.Theme["label"];
+            edit.Enabled = delete.Enabled = SelectedCustom() != null;
         }
 
         void Pick(ThemeCard card)
         {
-            try { Config.Theme = card.Theme["id"]; Mark(card); }
+            if (Try(() => Config.Theme = card.Theme["id"])) Mark(card);
+        }
+
+        bool Try(Action action)
+        {
+            try { action(); return true; }
             catch (IOException ex) { Fail(ex); }
             catch (UnauthorizedAccessException ex) { Fail(ex); }
+            return false;
         }
 
         void Fail(Exception ex) { MessageBox.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error); }

@@ -11,4 +11,4 @@ cd /d "%~dp0"
   /out:..\mod\tfm2_esports_draft\TFM2DraftPicker.exe ^
   /resource:..\mod\tfm2_esports_draft\src\themes.tsv,themes.tsv ^
   /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll ^
-  TFM2DraftPicker.cs || exit /b 1
+  TFM2DraftPicker.cs CustomTheme.cs || exit /b 1

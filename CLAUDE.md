@@ -3,8 +3,8 @@
 Ideia do autor (2026-12-26): a tela de escolha e banimento (ban/pick) do **Teamfight Manager 2** no estilo das transmissões
 de LoL, com o visual de cada liga, como o `../EsportsScoreboards` faz com a partida. Nome da pasta provisório.
 
-**Estado (2026-12-26, v0.7.2):** bans, escolhas, destaque, troca e tamanhos únicos confirmados no jogo até a v0.6.0. A v0.7.0 trouxe os 9
-visuais, as fontes e o seletor: **falta ver no jogo** (degradê, fontes, riscos dos bans, linha do tempo). O que acontece vai para
+**Estado (2026-12-26, v0.8.0):** tudo até a v0.7.2 foi usado no jogo pelo autor (visual da LCK, sem comando recusado no log). A v0.8.0
+trouxe o criador de visuais, a arte nos bans, a linha do turno e o destaque na cor do time: **falta ver no jogo**. O que acontece vai para
 `%APPDATA%\TFM2EsportsDraft\mod.log` (`recusado` = propriedade que o jogo não aceitou; `posicoes` = onde cada nó ficou; `troca ... None` =
 campeão não identificado; `desenho` = tamanho e posição do desenho).
 View Plus e `bp_board` devem ficar desligados. Repositório (público): https://github.com/brunowl-dev/TFM2EsportsDraft
@@ -40,12 +40,19 @@ liberou rodar o `install.bat` quando for preciso.
 - `ui/slash.png` e `ui/stripes.png`: nossos, de `tools/make_images.py`.
 - Símbolo da liga entre as logos dos times (pedido do autor; o "Bo1" desce para o meio das siglas): `ui/logo_<id>.png`, de `tools/make_logos.ps1`, a partir dos símbolos oficiais
   (static.lolesports.com) em `referencias/simbolos`. O visual padrão não tem.
-- Degradê do jogo: `gradient_top` e `gradient_bottom` em nó `color`. Não há rotação de texto: o nome em pé (todas menos LCK e LPL)
-  exigiria uma fonte com as letras giradas, uma label por letra. Não feito.
+- Degradê do jogo: `gradient_top` e `gradient_bottom` em nó `color`.
+- **Nome sempre deitado** (decidido pelo autor): em pé ele achou feio. O jogo também não gira texto.
+- **Criador de visuais** (pedido do autor): `editor/CustomTheme.cs`, como no Scoreboards. Grava em `%APPDATA%\TFM2EsportsDraft\` o
+  `custom.tsv` (pasta das logos na 1ª linha; depois, linhas no formato do `themes.tsv`, id `user_<n>`) e `user_<n>.png`; a logo que o jogo
+  lê é `ui/logo_user_<n>.png`, refeita ao abrir o seletor. O jogador escolhe 5 cores; `Derive` calcula o resto e escurece fundo claro.
+  Cores valem no draft seguinte; logo nova, só reiniciando o jogo (`USER_LOGOS`). Os `user_*` da pasta instalada são do autor: não publicar.
+- Bans: a arte instalada cobre o quadrado do jogo (`set_ban_art`). Vários de uma vez ("Finish Ban/Pick Now") = desenho do jogo.
+- Nome de campeão lido do jogo é uma chave de tradução ("#asset/base/text/..."): só a label converte.
 - `dr_board` cobre o que o jogo tem em `main.bottom`: fundo atrás dos bans vai em `main.background` (`dr_strip_<lado>`).
 - A tag no nome ("T1 Faker") vem do mod EsportsNames, do autor. `team_tag` só a separa se os cinco nomes começam igual; sem ela, o placar
   mostra o nome do time.
-- Linha do tempo: largura de `main.timer_area.timer_bar_bg.timer_bar` sobre 220.
+- Linha do turno (`animate_line`): sobre o lado da vez, desliza na troca. Com cronômetro, fecha no centro (largura de
+  `main.timer_area.timer_bar_bg.timer_bar` sobre 220); em exibição ele fica desligado.
 
 ## Código (`mod/tfm2_esports_draft/src/`)
 

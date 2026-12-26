@@ -109,6 +109,11 @@ fn gradient(id: &str, place: &str, top: &str, bottom: &str) -> String {
     format!("#{id}:color {{ {place} color: {}01; gradient_top: {top}; gradient_bottom: {bottom}; ignore_event: true; }} ", &bottom[..7])
 }
 
+/// Cor dos brilhos de uma escolha: a do lado, e dourado no visual padrão.
+fn accent(s: usize) -> &'static str {
+    if theme::current().id == "broadcast" { GOLD } else { color(s) }
+}
+
 /// Topo do símbolo da rota no cartão.
 fn icon_y() -> f32 {
     if theme::current().low_icon { 130.0 } else { 88.0 }
@@ -189,6 +194,10 @@ fn board_source() -> String {
     for s in 0..2 {
         src.extend((0..5).map(|i| card_source(s, i)));
     }
+    // A linha do turno: na frente das bordas e atrás do reflexo.
+    src += "#timer:color { y: -5px; width: 0px; height: 5px; color: #ffffffff; visible: false; ignore_event: true; } ";
+    // Artes dos banidos: por cima dos quadrados do jogo e atrás dos riscos.
+    src += "#banned:empty { y: -60px; width: 1920px; height: 54px; ignore_event: true; } ";
     for (s, side) in SIDES.iter().enumerate() {
         let (x, c) = ((1920.0 - ROW_W) * s as f32, color(s));
         // Por cima dos bans do jogo: o ban da vez acende e o risco fica, como nas transmissões.
@@ -197,7 +206,7 @@ fn board_source() -> String {
             src += &format!(r##"#slash_{side}_{i}:image {{ y: -60px; width: 54px; height: 54px; source: "asset/{MOD_ID}/ui/slash"; color: #ffffffa0; visible: false; ignore_event: true; }} "##);
         }
         src += &format!(
-            r##"#line_{side}:color {{ x: {x}px; y: -3px; width: {ROW_W}px; height: 3px; color: {c}60; ignore_event: true; }}
+            r##"#line_{side}:color {{ x: {x}px; y: -2px; width: {ROW_W}px; height: 2px; color: {c}60; ignore_event: true; }}
 #glint_{side}:color {{ x: {x}px; y: -3px; width: 140px; height: 3px; color: #ffffffff; visible: false; ignore_event: true; }}
 #tag_{side}:label {{ @"asset/base/style/main#bold_label"; {title} x: {tx}px; y: 136px; width: 116px; height: 44px; size: 36; color: #ffffffff; align_x: Center; align_y: Center; text: ""; ignore_event: true; }}
 #arrow_{side}:label {{ @"asset/base/style/main#bold_label"; {title} x: {ax}px; y: 208px; width: 40px; height: 30px; size: 20; color: {c}ff; align_x: Center; align_y: Center; text: "{t}"; visible: false; ignore_event: true; }} "##,
@@ -207,13 +216,12 @@ fn board_source() -> String {
             t = ["<<", ">>"][s],
         );
     }
-    // Entre as logos dos times. O visual padrão não é de nenhuma liga.
-    if th.id != "broadcast" {
-        src += &format!(r##"#logo:image {{ x: 928px; y: 52px; width: 64px; height: 64px; source: "asset/{MOD_ID}/ui/logo_{}"; color: #ffffffff; ignore_event: true; }} "##, th.id);
+    // Entre as logos dos times.
+    if let Some(logo) = theme::logo() {
+        src += &format!(r##"#logo:image {{ x: 928px; y: 52px; width: 64px; height: 64px; source: "{logo}"; color: #ffffffff; ignore_event: true; }} "##);
     }
     src += &format!(
-        r##"#timer:color {{ y: -5px; width: 0px; height: 5px; color: #ffffffff; visible: false; ignore_event: true; }}
-#rule:color {{ x: 830px; y: 204px; width: 260px; height: 1px; color: #ffffff30; ignore_event: true; }}
+        r##"#rule:color {{ x: 830px; y: 204px; width: 260px; height: 1px; color: #ffffff30; ignore_event: true; }}
 #step:label {{ @"asset/base/style/main#bold_label"; {title} x: 840px; y: 208px; width: 240px; height: 30px; size: 20; color: {TEXT}; align_x: Center; align_y: Center; text: ""; ignore_event: true; }} }}"##,
         title = font(th.title),
     );
@@ -238,7 +246,7 @@ pub fn build(ctx: &mut StableClient<'_>) {
     let label = |size: u32| format!("size: {size}; color: {TEXT}; align_x: Center; align_y: Center; {}", font(th.font));
     set(ctx, "main.bottom.matchup", &format!("y: 8px; width: 310px; height: 30px; {}", label(16)));
     // A logo da liga ocupa o lugar das espadas, e o "Bo1" desce para o meio das siglas.
-    let (vs, need_win) = if th.id == "broadcast" { (70.0, 98.0) } else { (AWAY, 148.0) };
+    let (vs, need_win) = if theme::logo().is_none() { (70.0, 98.0) } else { (AWAY, 148.0) };
     set(ctx, "main.bottom.vs", &format!("y: {vs}px;"));
     set(ctx, "main.bottom.need_win", &format!("y: {need_win}px; {}", label(16)));
     for (s, side) in SIDES.iter().enumerate() {
@@ -449,15 +457,31 @@ pub fn time_left(ctx: &StableClient<'_>) -> Option<f32> {
     ctx.ui_node_rect(TIMER).map(|r| (r.2 / TIMER_W).clamp(0.0, 1.0))
 }
 
-/// O tempo é uma linha sobre os cartões que se fecha no centro, na cor do lado da vez.
-pub fn animate_timer(ctx: &mut StableClient<'_>, left: Option<f32>, active: Option<usize>) {
-    let (Some(left), Some(s)) = (left, active) else {
-        ctx.ui_set_visible(&format!("{BOARD}.timer"), false);
+/// Linha sobre os cartões, na cor do lado da vez. Com tempo correndo, ela se fecha no centro; sem, fica sobre o lado
+/// da vez. Devolve onde deve estar: posição e largura.
+fn line_target(left: Option<f32>, s: usize) -> (f32, f32) {
+    match left {
+        Some(left) => (960.0 * (1.0 - left), 1920.0 * left),
+        None => (960.0 * s as f32, 960.0),
+    }
+}
+
+/// `line` = posição e largura no quadro anterior: ela desliza de um lado para o outro. `dt` em segundos.
+pub fn animate_line(ctx: &mut StableClient<'_>, line: &mut Option<(f32, f32)>, left: Option<f32>, active: Option<usize>, dt: f32) {
+    let path = format!("{BOARD}.timer");
+    let Some(s) = active else {
+        if line.take().is_some() {
+            ctx.ui_set_visible(&path, false);
+        }
         return;
     };
-    let w = (960.0 * left).round() * 2.0;
-    ctx.ui_set_properties(&format!("{BOARD}.timer"), &format!("x: {}px; width: {w}px; color: {}ff;", 960.0 - w / 2.0, theme::current().line.unwrap_or(color(s))));
-    ctx.ui_set_visible(&format!("{BOARD}.timer"), true);
+    let to = line_target(left, s);
+    let from = *line.get_or_insert(to);
+    let k = 1.0 - (-10.0 * dt.max(0.0)).exp();
+    let now = (from.0 + (to.0 - from.0) * k, from.1 + (to.1 - from.1) * k);
+    *line = Some(now);
+    ctx.ui_set_properties(&path, &format!("x: {}px; width: {}px; color: {}ff;", now.0.round(), now.1.round(), theme::current().line.unwrap_or(color(s))));
+    ctx.ui_set_visible(&path, true);
 }
 
 pub fn slots(ctx: &StableClient<'_>, side: &str) -> Vec<String> {
@@ -551,6 +575,21 @@ fn art_rect(w: f32, face: f32) -> (f32, f32, f32, f32) {
 /// (Recortar com `scroll_view` não serve: só as últimas criadas apareciam.)
 fn crop(w: f32, (x, y, iw, ih): (f32, f32, f32, f32)) -> String {
     format!("rect: {{ x: {:.6}; y: {:.6}; w: {:.6}; h: {:.6}; }}", (-x / iw).max(0.0), (-y / ih).max(0.0), (w / iw).min(1.0), (CARD_H / ih).min(1.0))
+}
+
+/// O rosto em um quadrado de 54 px, para os bans.
+fn face_source(id: &str, x: f32, source: &str) -> String {
+    // Lado do recorte, em frações da imagem de 1140x696.
+    let (w, h) = (330.0 / 1140.0, 330.0 / 696.0);
+    let left = (art::face(source) - w / 2.0).clamp(0.0, 1.0 - w);
+    format!(r##"{id}:image {{ x: {x}px; width: 54px; height: 54px; source: "{source}"; rect: {{ x: {left:.6}; y: 0.05; w: {w:.6}; h: {h:.6}; }} color: #d0d0d0ff; ignore_event: true; }}"##)
+}
+
+/// Arte do banido sobre o quadrado do jogo que está em `x`. Nunca é removida: ver `set_art`.
+pub fn set_ban_art(ctx: &mut StableClient<'_>, x: f32, art: &str) {
+    let (root, id) = (format!("{BOARD}.banned"), format!("b_{}", art_key(art)));
+    let ok = ctx.ui_exists(&format!("{root}.{id}")) || ctx.ui_spawn_source(&root, &face_source(&id, x, art));
+    log_line(&format!("arte do ban em {x}: {art} ok={ok}"));
 }
 
 fn art_source(id: &str, w: f32, source: &str) -> String {
@@ -725,8 +764,8 @@ pub fn animate_selected(ctx: &mut StableClient<'_>, s: usize, i: usize, t: f32) 
 /// Campeão confirmado: clarão dourado, moldura e uma linha que desce. Em `t` = LOCK tudo já está apagado.
 pub fn animate_lock(ctx: &mut StableClient<'_>, s: usize, i: usize, t: f32) {
     let card = card(s, i);
-    paint(ctx, &format!("{card}.flash"), GOLD, 0.5 * (1.0 - ease(t / 0.3)));
-    paint(ctx, &format!("{card}.lock"), GOLD, 1.0 - smooth((t - 0.15) / (LOCK - 0.15)));
+    paint(ctx, &format!("{card}.flash"), accent(s), 0.5 * (1.0 - ease(t / 0.3)));
+    paint(ctx, &format!("{card}.lock"), accent(s), 1.0 - smooth((t - 0.15) / (LOCK - 0.15)));
     let k = smooth(t / 0.4);
     ctx.ui_set_properties(&format!("{card}.scan"), &format!("y: {}px; color: #ffffff{};", (k * (CARD_H - 3.0)).round(), hex(0.8 * (1.0 - k))));
 }
@@ -791,7 +830,7 @@ fn raise(source: &str) -> String {
 
 fn splash_source(show: &Show, champ: &str, player: &str) -> String {
     let (s, ban) = (show.side, show.card.is_none());
-    let (accent, player) = if ban { (BAN, BANNED) } else { (GOLD, player) };
+    let (accent, player) = if ban { (BAN, BANNED) } else { (accent(s), player) };
     // No ban, a cópia cinza cobre a colorida conforme a linha passa.
     let grey = art_source("grey", CARD_W, &show.art).replace("ignore_event", "shader: { name: \"asset/base/shader/greyscale\"; } ignore_event");
     let cut = if ban {
@@ -858,7 +897,7 @@ fn splash_image(w: f32, face: f32, t: f32, place: f32) -> (f32, f32, f32, f32) {
 /// perde a cor e se recolhe para a ponta.
 pub fn animate_splash(ctx: &mut StableClient<'_>, show: &Show, t: f32) {
     let (s, root, face, ban) = (show.side, show.path(), art::face(&show.art), show.card.is_none());
-    let accent = if ban { BAN } else { GOLD };
+    let accent = if ban { BAN } else { accent(s) };
     let open = splash_open(t, show.place());
     let close = ((t - show.place()) / CLOSE).clamp(0.0, 1.0);
     // A escolha encolhe até o cartão, que já tem a mesma arte: some só no fim, para o nome aparecer sem salto.
@@ -955,7 +994,7 @@ mod tests {
         let mut all = Vec::new();
         for t in 0..theme::THEMES.len() {
             theme::choose(t);
-            all.extend([board_source(), splash(&pick), splash(&ban), raise(&splash(&ban))]);
+            all.extend([board_source(), face_source("b_x", 4.0, "asset/a/b"), splash(&pick), splash(&ban), raise(&splash(&ban))]);
             // Para a prévia fora do jogo: `cargo test -- --nocapture`.
             println!("@@ {}\n{}", theme::current().id, board_source());
         }
@@ -989,6 +1028,12 @@ mod tests {
         assert_eq!(team_tag(&team(["Faker", "Oner", "Keria"])), None);
         assert_eq!(team_tag(&team(["T1 Faker", "GEN Canyon", "T1 Keria"])), None);
         assert_eq!(team_tag(&[]), None);
+    }
+
+    #[test]
+    fn line_covers_the_side_or_closes_in_the_middle() {
+        assert_eq!((line_target(None, 0), line_target(None, 1)), ((0.0, 960.0), (960.0, 960.0)));
+        assert_eq!((line_target(Some(1.0), 0), line_target(Some(0.0), 1)), ((0.0, 1920.0), (960.0, 0.0)));
     }
 
     #[test]

@@ -48,6 +48,7 @@ fn init(_host: &StableHost) -> StableMod {
     log_line(&format!("==== init: v{}", env!("CARGO_PKG_VERSION")));
     let art = art::find();
     log_line(&format!("artes instaladas: {}", art.len()));
+    theme::start();
     let mut decl = StableMod::new(MOD_ID);
     decl.set_extension(Client { art, st: Mutex::default() });
     decl
@@ -114,6 +115,8 @@ struct State {
     turn: [Vec<bool>; 2],
     /// Posição na tela do quadrado de ban da vez.
     ban_turn: Option<f32>,
+    /// Linha do turno no quadro anterior: ver `board::animate_line`.
+    line: Option<(f32, f32)>,
     /// O tempo do turno já apareceu: só para o log.
     timed: bool,
     /// Campeões banidos na última olhada; None = ainda não olhou.
@@ -270,7 +273,7 @@ fn animate(ctx: &mut StableClient<'_>, st: &mut State, t: f32, stage: bool, cove
         st.timed = left.is_some();
         log_line(&format!("tempo do turno: {left:?}"));
     }
-    board::animate_timer(ctx, left, st.active);
+    board::animate_line(ctx, &mut st.line, left, st.active, t - st.last);
     for s in 0..2 {
         // Um por vez: o seguinte, ao começar, encerra o que estava em andamento.
         while st.splash[s].get(1).is_some_and(|next| t >= next.start) {
@@ -487,6 +490,9 @@ impl Client {
         let art = self.art_of(champ);
         log_line(&format!("ban {}: {champ} arte={}", SIDES[s], art.is_some()));
         let Some(art) = art else { return };
+        if let Some(x) = st.ban_turn {
+            board::set_ban_art(ctx, x, art);
+        }
         let show = board::Show { side: s, card: None, art: art.to_string() };
         st.splash[s].push(Splash { show, champ: champ_name(ctx, champ), start: t, open: false, placed: true });
     }
