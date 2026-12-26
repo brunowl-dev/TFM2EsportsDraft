@@ -33,7 +33,7 @@ pub const SPLASH: f32 = OPEN + HOLD + CLOSE;
 /// Quando a arte aberta começa a se dissolver.
 const PLACE: f32 = OPEN + HOLD;
 /// Depois da escolha, o jogo mostra uma cartinha no centro e a leva até o cartão. Nós a escondemos, e o destaque
-/// abre na hora; se ela não for encontrada, ele espera este tempo, que é o que ela dura (medido em vídeo).
+/// abre na hora; se não der para escondê-la, ele espera este tempo, que é o que ela dura (medido em vídeo).
 pub const LAND: f32 = 0.5;
 /// Brilho do cartão que acabou de receber um campeão.
 pub const LOCK: f32 = 0.8;
@@ -45,6 +45,11 @@ const TURN_BANDS: usize = 10;
 const SWEEP: [(f32, f32, &str); 3] = [(0.0, 120.0, "18"), (25.0, 70.0, "20"), (50.0, 20.0, "40")];
 /// Faixas do sombreado atrás do nome, no destaque.
 const SHADES: usize = 10;
+/// Altura do destaque na pilha da tela: acima do escurecimento que o jogo faz a cada escolha e ban.
+const SPLASH_Z: i32 = 4000;
+const BAN: &str = "#ff3b4bff";
+/// Texto de cima no destaque de um ban, no lugar do nome do jogador.
+const BANNED: &str = "BANNED";
 
 /// Tudo que sai da frente para mostrar o palco, com o y original. true = o jogo reescreve a posição a cada
 /// quadro, então é preciso insistir.
@@ -527,16 +532,6 @@ pub fn set_turn(ctx: &mut StableClient<'_>, active: Option<usize>, turn: &[Vec<b
     }
 }
 
-/// Esconde a cartinha da escolha. Devolve se ela estava na tela. As dos bans ficam: não temos outra animação para
-/// eles. A do último ban ainda voa com a fase de escolha aberta, por isso o critério é já haver alguém escolhido.
-pub fn hide_showcase(ctx: &mut StableClient<'_>, slots: &[Vec<String>; 2]) -> bool {
-    let Some(card) = ["main.banpick_showcase_card", "banpick_showcase_card"].into_iter().find(|n| ctx.ui_visible(n) == Some(true)) else {
-        return false;
-    };
-    let picked = slots.iter().flatten().any(|slot| ctx.ui_visible(&format!("{slot}.done")) == Some(true));
-    picked && ctx.ui_set_visible(card, false)
-}
-
 /// Cartão selecionado na troca. O jogo pinta o fundo do cartão dele, que deixamos transparente, e uma linha da
 /// tabela: é nela que lemos a seleção.
 pub fn swap_selected(ctx: &StableClient<'_>, s: usize) -> Option<usize> {
@@ -575,23 +570,69 @@ pub fn animate_lock(ctx: &mut StableClient<'_>, s: usize, i: usize, t: f32) {
     ctx.ui_set_properties(&format!("{card}.scan"), &format!("y: {}px; color: #ffffff{};", (k * (CARD_H - 3.0)).round(), hex(0.8 * (1.0 - k))));
 }
 
-/// Um nó por cartão e campeão. No fim é só escondido: ver `set_art`.
-fn splash_id(s: usize, i: usize, art: &str) -> String {
-    format!("dr_splash_{}_{i}_{}", SIDES[s], art_key(art))
+/// O que um destaque mostra: a escolha do cartão `card`, ou um ban do lado se for None.
+#[derive(Clone)]
+pub struct Show {
+    pub side: usize,
+    pub card: Option<usize>,
+    pub art: String,
 }
 
-fn splash_path(s: usize, i: usize, art: &str) -> String {
-    format!("main.{}", splash_id(s, i, art))
+impl Show {
+    /// Um nó por cartão e campeão. No fim é só escondido: ver `set_art`.
+    fn id(&self) -> String {
+        let place = self.card.map_or("ban".to_string(), |i| i.to_string());
+        format!("dr_splash_{}_{place}_{}", SIDES[self.side], art_key(&self.art))
+    }
+
+    fn path(&self) -> String {
+        format!("main.{}", self.id())
+    }
+
+    /// Posição e largura com a arte aberta em `open` (0 a 1). A escolha sai do cartão; o ban, da ponta da tela.
+    fn frame(&self, open: f32) -> (f32, f32) {
+        let s = self.side;
+        let Some(i) = self.card else {
+            let w = (ROW_W * open).round().max(1.0);
+            return (if s == 0 { 0.0 } else { 1920.0 - w }, w);
+        };
+        // Nas pontas da fileira, abre só para o lado que tem espaço.
+        let x = card_x(s, i) + (card_x(s, 0) - card_x(s, i)) * open;
+        (x.round(), (CARD_W + (ROW_W - CARD_W) * open).round())
+    }
 }
 
 /// Prepara o destaque da escolha; `animate_splash` faz o resto. Só para quem tem arte.
-pub fn start_splash(ctx: &mut StableClient<'_>, s: usize, i: usize, champ: &str, player: &str, art: &str) -> bool {
-    let ok = ctx.ui_exists(&splash_path(s, i, art)) || ctx.ui_spawn_source("main", &splash_source(s, i, champ, player, art));
+pub fn start_splash(ctx: &mut StableClient<'_>, show: &Show, champ: &str, player: &str) -> bool {
+    let source = splash_source(show, champ, player);
+    let ok = ctx.ui_exists(&show.path())
+        || ctx.ui_spawn_source("main", &raise(&source))
+        || ctx.ui_spawn_source("main", &source);
     log_line(&format!("destaque {champ:?}: {ok}"));
     ok
 }
 
-fn splash_source(s: usize, i: usize, champ: &str, player: &str, art: &str) -> String {
+/// Põe cada peça acima do escurecimento do jogo: a altura não passa de um nó para os filhos.
+fn raise(source: &str) -> String {
+    let z = format!(" z: {SPLASH_Z};");
+    [":color {", ":image {", "#bold_label\";"].iter().fold(source.to_string(), |src, at| src.replace(at, &format!("{at}{z}")))
+}
+
+fn splash_source(show: &Show, champ: &str, player: &str) -> String {
+    let (s, ban) = (show.side, show.card.is_none());
+    let (accent, player) = if ban { (BAN, BANNED) } else { (GOLD, player) };
+    // No ban, a cópia cinza cobre a colorida conforme a linha passa.
+    let grey = art_source("grey", CARD_W, &show.art).replace("ignore_event", "shader: { name: \"asset/base/shader/greyscale\"; } ignore_event");
+    let cut = if ban {
+        format!("#{grey} #veil:color {{ width: 0px; height: 100%; color: #40000840; ignore_event: true; }} #cut:color {{ width: 6px; height: 100%; color: #ffffff00; ignore_event: true; }}")
+    } else {
+        String::new()
+    };
+    let mark = if ban {
+        r##"#mark:image { width: 96px; height: 96px; source: "asset/base/ui/icons/ban"; color: #ffffff00; ignore_event: true; }"##
+    } else {
+        ""
+    };
     let align = ["Left", "Right"][s];
     let quoted = |t: &str| t.replace(['"', '\\'], "");
     let shades: String = (0..SHADES)
@@ -607,20 +648,22 @@ fn splash_source(s: usize, i: usize, champ: &str, player: &str, art: &str) -> St
   y: {TOP}px; width: {ROW_W}px; height: {CARD_H}px; visible: false; ignore_event: true;
   #bg:color {{ width: 100%; height: 100%; color: {tint}; ignore_event: true; }}
   #{pic}
+  {cut}
   {sweep}
   #text:empty {{
     width: {ROW_W}px; height: {CARD_H}px; visible: false; ignore_event: true;
     {shades}
     #player:label {{ @"asset/base/style/main#bold_label"; y: 78px; width: 400px; height: 26px; size: 18; color: #ffffff00; align_x: {align}; align_y: Center; text: "{player}"; ignore_event: true; }}
     #champ:label {{ @"asset/base/style/main#bold_label"; y: 104px; width: 400px; height: 56px; size: 42; color: #ffffff00; align_x: {align}; align_y: Center; text: "{champ}"; ignore_event: true; }}
-    #rule:color {{ y: 166px; width: 0px; height: 3px; color: {GOLD}; ignore_event: true; }}
+    #rule:color {{ y: 166px; width: 0px; height: 3px; color: {accent}; ignore_event: true; }}
+    {mark}
   }}
   #flash:color {{ width: 100%; height: 100%; color: #ffffff00; ignore_event: true; }}
   #frame:color {{ width: 100%; height: 100%; color: #ffffff00; stroke: 2; back_color: #00000000; ignore_event: true; }}
 }}"##,
-        id = splash_id(s, i, art),
+        id = show.id(),
         tint = TINTS[s],
-        pic = art_source("pic", CARD_W, art),
+        pic = art_source("pic", CARD_W, &show.art),
         champ = quoted(champ),
         player = quoted(player),
     )
@@ -639,18 +682,27 @@ fn splash_image(w: f32, face: f32, t: f32) -> (f32, f32, f32, f32) {
     (cx + (x - cx) * zoom, cy + (y - cy) * zoom, iw * zoom, ih * zoom)
 }
 
-/// Um quadro do destaque: a arte sai do cartão `i`, cobre os cinco e se dissolve de volta.
-pub fn animate_splash(ctx: &mut StableClient<'_>, s: usize, i: usize, art: &str, t: f32) {
-    let (root, face) = (splash_path(s, i, art), art::face(art));
+/// Um quadro do destaque: a arte cobre os cinco cartões. A da escolha se dissolve de volta no dela; a do ban
+/// perde a cor e se recolhe para a ponta.
+pub fn animate_splash(ctx: &mut StableClient<'_>, show: &Show, t: f32) {
+    let (s, root, face, ban) = (show.side, show.path(), art::face(&show.art), show.card.is_none());
+    let accent = if ban { BAN } else { GOLD };
     let open = splash_open(t);
     let close = ((t - PLACE) / CLOSE).clamp(0.0, 1.0);
-    let alpha = 1.0 - smooth((close - 0.3) / 0.7);
-    let w = (CARD_W + (ROW_W - CARD_W) * open).round();
-    // Nas pontas da fileira, abre só para o lado que tem espaço.
-    let x = (card_x(s, i) + (card_x(s, 0) - card_x(s, i)) * open).round();
+    let alpha = if ban { 1.0 } else { 1.0 - smooth((close - 0.3) / 0.7) };
+    let (x, w) = show.frame(open);
     ctx.ui_set_properties(&root, &format!("x: {x}px; width: {w}px;"));
     paint(ctx, &format!("{root}.bg"), TINTS[s], alpha);
-    ctx.ui_set_properties(&format!("{root}.pic"), &format!("width: {w}px; color: #ffffff{}; {}", hex(alpha), crop(w, splash_image(w, face, t))));
+    let image = splash_image(w, face, t);
+    ctx.ui_set_properties(&format!("{root}.pic"), &format!("width: {w}px; color: #ffffff{}; {}", hex(alpha), crop(w, image)));
+    if ban {
+        // A linha corta a arte da esquerda para a direita e leva a cor embora.
+        let k = smooth((t - 0.2) / 0.3);
+        let grey = (w * k).round().max(1.0);
+        ctx.ui_set_properties(&format!("{root}.grey"), &format!("width: {grey}px; {}", crop(grey, image)));
+        ctx.ui_set_properties(&format!("{root}.veil"), &format!("width: {grey}px;"));
+        ctx.ui_set_properties(&format!("{root}.cut"), &format!("x: {}px; color: {}{};", (grey - 6.0).max(0.0), &BAN[..7], hex(if k > 0.0 && k < 1.0 { 1.0 } else { 0.0 })));
+    }
     // Reflexo que atravessa a arte logo depois de abrir.
     let sweep = -200.0 + 1100.0 * smooth((t - 0.15) / 0.6);
     for (b, (dx, width, _)) in SWEEP.iter().enumerate() {
@@ -658,7 +710,7 @@ pub fn animate_splash(ctx: &mut StableClient<'_>, s: usize, i: usize, art: &str,
         ctx.ui_set_properties(&format!("{root}.w{b}"), &format!("x: {}px; width: {}px;", from.round(), (to - from).round()));
     }
     paint(ctx, &format!("{root}.flash"), "#ffffff", 0.7 * (1.0 - ease(t / 0.25)));
-    paint(ctx, &format!("{root}.frame"), GOLD, 0.9 * alpha);
+    paint(ctx, &format!("{root}.frame"), accent, 0.9 * alpha);
 
     // Texto: entra deslizando, um depois do outro, e sai antes de a arte fechar.
     let out = smooth(close / 0.45);
@@ -670,16 +722,22 @@ pub fn animate_splash(ctx: &mut StableClient<'_>, s: usize, i: usize, art: &str,
     for b in 0..SHADES {
         paint(ctx, &format!("{text}.s{b}"), "#000000", 0.75 * (1.0 - b as f32 / SHADES as f32) * enter(0.0));
     }
-    for (node, color, delay) in [("player", COLORS[s], 0.0), ("champ", "#ffffff", 0.05)] {
+    for (node, color, delay) in [("player", if ban { &BAN[..7] } else { COLORS[s] }, 0.0), ("champ", "#ffffff", 0.05)] {
         let k = enter(delay);
         ctx.ui_set_properties(&format!("{text}.{node}"), &format!("x: {}px; color: {color}{};", at(k), hex(k)));
+    }
+    if ban {
+        // Cai do tamanho maior para o final, do lado oposto ao texto.
+        let k = enter(0.2);
+        let size = (96.0 + 60.0 * (1.0 - k)).round();
+        ctx.ui_set_properties(&format!("{text}.mark"), &format!("x: {}px; y: {}px; width: {size}px; height: {size}px; color: {}{};", [720.0, 80.0][s] - size / 2.0, 125.0 - size / 2.0, &BAN[..7], hex(k)));
     }
     let rule = (180.0 * enter(0.1)).round();
     ctx.ui_set_properties(&format!("{text}.rule"), &format!("x: {}px; width: {rule}px;", if s == 0 { 28.0 } else { 772.0 - rule }));
 }
 
-pub fn show_splash(ctx: &mut StableClient<'_>, s: usize, i: usize, art: &str, visible: bool) {
-    ctx.ui_set_visible(&splash_path(s, i, art), visible);
+pub fn show_splash(ctx: &mut StableClient<'_>, show: &Show, visible: bool) {
+    ctx.ui_set_visible(&show.path(), visible);
 }
 
 #[cfg(test)]
@@ -714,7 +772,10 @@ mod tests {
 
     #[test]
     fn sources_are_well_formed() {
-        for src in [card_source(1, 3), splash_source(1, 3, "Panda \"x\"", "T1 Faker", "asset/a/b")] {
+        let pick = Show { side: 1, card: Some(3), art: "asset/a/b".into() };
+        let ban = Show { card: None, ..pick.clone() };
+        let splash = |show| splash_source(show, "Panda \"x\"", "T1 Faker");
+        for src in [card_source(1, 3), splash(&pick), splash(&ban), raise(&splash(&ban))] {
             let mut depth = 0;
             for c in src.chars() {
                 depth += match c { '{' => 1, '}' => -1, _ => 0 };
@@ -723,6 +784,18 @@ mod tests {
             assert_eq!(depth, 0, "{src}");
             assert_eq!(src.matches('"').count() % 2, 0, "{src}");
             println!("{src}");
+        }
+    }
+
+    #[test]
+    fn splash_never_leaves_its_side() {
+        for side in 0..2 {
+            for card in [None, Some(0), Some(2), Some(4)] {
+                for k in 0..=20 {
+                    let (x, w) = Show { side, card, art: String::new() }.frame(k as f32 / 20.0);
+                    assert!(x >= card_x(side, 0) && x + w <= card_x(side, 0) + ROW_W + 1.0, "{side} {card:?} {k}: {x} {w}");
+                }
+            }
         }
     }
 

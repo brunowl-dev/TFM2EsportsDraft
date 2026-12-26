@@ -30,6 +30,8 @@ const REFRESH: Duration = Duration::from_millis(500);
 const CHECK: Duration = Duration::from_millis(100);
 /// Um botão para cada modo: nó, texto e se leva ao palco.
 const BUTTONS: [(&str, &str, bool); 2] = [("dr_to_stage", "View Stage", true), ("dr_to_list", "View Champion List", false)];
+/// Superfície em que o jogo desenha a cartinha de cada escolha e ban.
+const SHOWCASE: &str = "banpick_showcase_card";
 const GRID: &str = "main.champions.contents";
 /// Avisos de tela cheia: os botões, criados depois deles, ficariam por cima.
 const OVERLAYS: [&str; 3] = ["main.swap", "main.fade", "main.phase_indicator"];
@@ -67,9 +69,8 @@ fn set(ctx: &mut StableClient<'_>, path: &str, props: &str) {
 }
 
 struct Splash {
-    card: usize,
+    show: board::Show,
     champ: String,
-    art: String,
     /// No futuro enquanto a cartinha do jogo, se não foi escondida, está na tela.
     start: f32,
     /// O nó só é criado quando começa, para ficar por cima da cartinha.
@@ -107,8 +108,12 @@ struct State {
     /// Lado da vez e cartões que escolhem agora.
     active: Option<usize>,
     turn: [Vec<bool>; 2],
-    /// A cartinha do jogo já foi encontrada e escondida neste draft.
-    showcase: bool,
+    /// Se deu para esconder a cartinha do jogo; None = ainda não apareceu nenhuma.
+    hidden: Option<bool>,
+    /// A cartinha fica à mostra: o campeão da vez não tem arte instalada.
+    native: bool,
+    /// Campeões banidos na última olhada; None = ainda não olhou.
+    bans: Option<Vec<String>>,
     /// Destaques de cada lado, na ordem: o primeiro está em andamento ou espera a cartinha sumir.
     splash: [Vec<Splash>; 2],
     /// Cartões brilhando: lado, cartão e o segundo em que começou.
@@ -187,19 +192,12 @@ impl StableExtension for Client {
         if due(&mut st.refreshed, REFRESH) {
             self.refresh(ctx, st, stage);
         }
-        if !st.swap && board::hide_showcase(ctx, &st.slots) {
-            if !st.showcase {
-                st.showcase = true;
-                log_visible(ctx, "cartinha escondida");
-            }
-            for splash in st.splash.iter_mut().flatten() {
-                splash.start = splash.start.min(t);
-            }
-        }
         if due(&mut st.checked, CHECK) {
             if st.swap {
                 self.follow_swap(ctx, st, t);
             } else {
+                // Antes do turno: quem baniu é quem estava na vez até agora.
+                self.update_bans(ctx, st, t);
                 self.update_cards(ctx, st, t);
                 update_turn(ctx, st);
             }
@@ -230,6 +228,14 @@ impl StableExtension for Client {
         animate(ctx, st, t, stage, covered);
         st.last = t;
     }
+
+    fn pre_render(&self, ctx: &mut StableClient<'_>) {
+        self.hide_showcase(ctx);
+    }
+
+    fn post_render(&self, ctx: &mut StableClient<'_>) {
+        self.hide_showcase(ctx);
+    }
 }
 
 fn due(last: &mut Option<Instant>, every: Duration) -> bool {
@@ -257,9 +263,10 @@ fn animate(ctx: &mut StableClient<'_>, st: &mut State, t: f32, stage: bool, cove
             finish_splash(ctx, st, s, t);
         }
         let Some(splash) = st.splash[s].first_mut().filter(|p| t >= p.start) else { continue };
-        let (i, since) = (splash.card, t - splash.start);
+        let since = t - splash.start;
         if !splash.open {
-            splash.open = board::start_splash(ctx, s, i, &splash.champ, st.names[s][i].trim(), &splash.art);
+            let player = splash.show.card.map_or("", |i| st.names[s][i].trim());
+            splash.open = board::start_splash(ctx, &splash.show, &splash.champ, player);
             if !splash.open {
                 finish_splash(ctx, st, s, t);
                 continue;
@@ -268,14 +275,16 @@ fn animate(ctx: &mut StableClient<'_>, st: &mut State, t: f32, stage: bool, cove
         // Já no começo: se um aviso esconder o destaque, o cartão não fica vazio.
         if !splash.placed {
             splash.placed = true;
-            board::set_art(ctx, s, i, &st.slots[s][i], Some(&splash.art));
+            if let Some(i) = splash.show.card {
+                board::set_art(ctx, s, i, &st.slots[s][i], Some(&splash.show.art));
+            }
         }
         if since >= board::SPLASH {
             finish_splash(ctx, st, s, t);
             continue;
         }
-        board::animate_splash(ctx, s, i, &splash.art, since);
-        board::show_splash(ctx, s, i, &splash.art, !covered);
+        board::animate_splash(ctx, &splash.show, since);
+        board::show_splash(ctx, &splash.show, !covered);
     }
     for &(s, i, start) in st.locks.iter().filter(|l| t >= l.2) {
         board::animate_lock(ctx, s, i, (t - start).min(board::LOCK));
@@ -289,11 +298,11 @@ fn finish_splash(ctx: &mut StableClient<'_>, st: &mut State, s: usize, t: f32) {
         return;
     }
     let splash = st.splash[s].remove(0);
-    let i = splash.card;
+    board::show_splash(ctx, &splash.show, false);
+    let Some(i) = splash.show.card else { return };
     if let Some(slot) = st.slots[s].get(i).filter(|_| !splash.placed) {
-        board::set_art(ctx, s, i, slot, Some(&splash.art));
+        board::set_art(ctx, s, i, slot, Some(&splash.show.art));
     }
-    board::show_splash(ctx, s, i, &splash.art, false);
     st.locks.push((s, i, t));
 }
 
@@ -408,9 +417,9 @@ impl Client {
                     st.done[s][i] = done;
                     st.champs[s][i] = None;
                     // Escolha desfeita no meio do destaque.
-                    if let Some(k) = st.splash[s].iter().position(|p| p.card == i) {
+                    if let Some(k) = st.splash[s].iter().position(|p| p.show.card == Some(i)) {
                         let splash = st.splash[s].remove(k);
-                        board::show_splash(ctx, s, i, &splash.art, false);
+                        board::show_splash(ctx, &splash.show, false);
                     }
                     board::set_pick(ctx, s, i, done, "");
                     board::set_art(ctx, s, i, &st.slots[s][i], None);
@@ -434,19 +443,48 @@ impl Client {
                 log_line(&format!("escolha {side} {i}: {champ}"));
                 let name = champ_name(ctx, &champ);
                 board::set_pick(ctx, s, i, true, &name);
-                let start = if st.showcase { t } else { t + board::LAND };
-                if !st.showcase {
-                    log_visible(ctx, "escolha sem cartinha");
-                }
-                if let Some(art) = self.art_of(&champ) {
+                let art = self.art_of(&champ);
+                st.native = art.is_none();
+                let start = if st.native || st.hidden == Some(false) { t + board::LAND } else { t };
+                if let Some(art) = art {
                     board::show_native(ctx, &st.slots[s][i], false);
-                    st.splash[s].push(Splash { card: i, champ: name, art: art.to_string(), start, open: false, placed: false });
+                    st.splash[s].push(Splash { show: board::Show { side: s, card: Some(i), art: art.to_string() }, champ: name, start, open: false, placed: false });
                 } else {
                     st.locks.push((s, i, start));
                 }
                 st.champs[s][i] = Some(champ);
             }
         }
+    }
+
+    /// O jogo desenha a cartinha em uma superfície só dela: com a câmera apontada para o vazio, ela sai transparente.
+    /// Nas duas fases do desenho, porque a API não diz em qual a câmera do jogo é aplicada.
+    fn hide_showcase(&self, ctx: &mut StableClient<'_>) {
+        let Some((w, h)) = ctx.draw_map_size(SHOWCASE).filter(|_| ctx.ui_exists(MARKER)) else { return };
+        let mut st = self.st.lock().unwrap_or_else(|e| e.into_inner());
+        if st.native {
+            return;
+        }
+        let ok = ctx.draw_set_camera(SHOWCASE, -100_000.0, -100_000.0, w, h);
+        if st.hidden != Some(ok) {
+            log_line(&format!("cartinha: {w}x{h} escondida={ok}"));
+            st.hidden = Some(ok);
+        }
+    }
+
+    fn update_bans(&self, ctx: &mut StableClient<'_>, st: &mut State, t: f32) {
+        let mut banned = ctx.ui_child_names(GRID);
+        banned.retain(|champ| ctx.ui_visible(&format!("{GRID}.{champ}.ban")) == Some(true));
+        let Some(before) = st.bans.replace(banned.clone()) else { return };
+        // Mais de um de uma vez = "Finish Ban/Pick Now": não dá para saber de quem é cada um.
+        let (Some(champ), Some(s)) = (only_new(&before, &banned), st.active) else { return };
+        let art = self.art_of(champ);
+        log_line(&format!("ban {}: {champ} arte={}", SIDES[s], art.is_some()));
+        st.native = art.is_none();
+        let Some(art) = art else { return };
+        let start = if st.hidden == Some(false) { t + board::LAND } else { t };
+        let show = board::Show { side: s, card: None, art: art.to_string() };
+        st.splash[s].push(Splash { show, champ: champ_name(ctx, champ), start, open: false, placed: true });
     }
 
     fn art_of(&self, champ: &str) -> Option<&str> {
@@ -483,6 +521,12 @@ impl Client {
             }
         }
     }
+}
+
+/// O único campeão que entrou na lista desde a última olhada.
+fn only_new<'a>(before: &[String], now: &'a [String]) -> Option<&'a String> {
+    let mut new = now.iter().filter(|c| !before.contains(c));
+    new.next().filter(|_| new.next().is_none())
 }
 
 /// O número na grade é a ordem da escolha, e os cartões se enchem nessa ordem.
@@ -524,15 +568,6 @@ fn champ_by_guess(sizes: &[(String, (f32, f32))], text: &str, size: (f32, f32)) 
     let id = text.trim().to_lowercase().replace([' ', '-'], "_");
     let named = sizes.iter().find(|(c, _)| c.to_lowercase() == id).map(|(c, _)| c.clone());
     named.or_else(|| champ_by_size(sizes, size))
-}
-
-/// Nós visíveis da tela, para achar o que ainda cobre as escolhas.
-fn log_visible(ctx: &StableClient<'_>, why: &str) {
-    log_line(&format!("{why}: visiveis em main:"));
-    for name in ctx.ui_child_names("main").iter().filter(|n| n.contains("showcase") || ctx.ui_visible(&format!("main.{n}")) == Some(true)) {
-        let path = format!("main.{name}");
-        log_line(&format!("  {name}: {:?} filhos={:?}", ctx.ui_node_rect(&path), ctx.ui_child_names(&path)));
-    }
 }
 
 /// Posições reais, para conferir o layout pelo log.
@@ -599,6 +634,14 @@ mod tests {
         // Palpites que somem não desfazem o que já foi arrumado.
         let arranged = arrange(&order, &some(&["c", "", ""]));
         assert_eq!(arrange(&arranged, &some(&["", "", ""])), arranged);
+    }
+
+    #[test]
+    fn one_ban_at_a_time() {
+        let list = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        assert_eq!(only_new(&list(&["a"]), &list(&["a", "b"])).map(String::as_str), Some("b"));
+        assert_eq!(only_new(&list(&["a"]), &list(&["a"])), None);
+        assert_eq!(only_new(&list(&[]), &list(&["a", "b"])), None);
     }
 
     #[test]
