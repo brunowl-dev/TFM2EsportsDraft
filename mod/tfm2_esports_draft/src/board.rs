@@ -36,6 +36,8 @@ pub const PLACE: f32 = OPEN + HOLD;
 pub const LOCK: f32 = 1.2;
 /// Faixas do degradê do cartão da vez.
 const TURN_BANDS: usize = 10;
+/// Reflexo que atravessa a arte: três faixas sobrepostas (posição, largura, opacidade).
+const SWEEP: [(f32, f32, &str); 3] = [(0.0, 120.0, "18"), (25.0, 70.0, "20"), (50.0, 20.0, "40")];
 /// Faixas do sombreado atrás do nome, no destaque.
 const SHADES: usize = 10;
 
@@ -350,6 +352,37 @@ pub fn icon_size(ctx: &StableClient<'_>, slot: &str) -> Option<(f32, f32)> {
     ctx.ui_node_rect(&format!("{slot}.done.champion.icon")).map(|r| (r.2, r.3)).filter(|r| r.0 > 0.0)
 }
 
+/// Campeão que o Drafter's Toolbox espera neste cartão. Antes de o adversário confirmar a troca, o jogo só
+/// mostra "?", e o Toolbox escreve o palpite por cima.
+pub fn toolbox_guess(ctx: &StableClient<'_>, slot: &str, picks: &[String]) -> Option<String> {
+    let texts: Vec<String> = toolbox_nodes(ctx, slot).iter().filter_map(|n| ctx.ui_text(n)).map(|t| t.trim().to_string()).collect();
+    let mut found = picks.iter().filter(|champ| {
+        let name = ctx.ui_text(&format!("main.champions.contents.{champ}.name")).unwrap_or_default();
+        texts.iter().any(|t| !t.is_empty() && (t == name.trim() || t.contains(&format!("description.{champ}.name"))))
+    });
+    match (found.next(), found.next()) {
+        (Some(champ), None) => Some(champ.clone()),
+        _ => None,
+    }
+}
+
+/// Tudo que o Toolbox pendurou no cartão do jogo.
+pub fn toolbox_nodes(ctx: &StableClient<'_>, slot: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut queue = vec![(slot.to_string(), false)];
+    while let Some((path, ours)) = queue.pop() {
+        for name in ctx.ui_child_names(&path) {
+            let hit = ours || name.contains("toolkit");
+            let child = format!("{path}.{name}");
+            if hit {
+                out.push(child.clone());
+            }
+            queue.push((child, hit));
+        }
+    }
+    out
+}
+
 /// Recorte da arte para um quadro de largura `w`: posição e tamanho da imagem (1140x696), indo do cartão em
 /// pé (w = 160) à arte aberta (w = 800) sem salto. `face` é o centro do rosto na largura (0 a 1).
 fn art_rect(w: f32, face: f32) -> (f32, f32, f32, f32) {
@@ -360,26 +393,15 @@ fn art_rect(w: f32, face: f32) -> (f32, f32, f32, f32) {
     ((w / 2.0 - face * iw).clamp(w - iw, 0.0), -(ih - CARD_H).max(0.0) * 0.08, iw, ih)
 }
 
+/// Pedaço da imagem que aparece no quadro de largura `w`, em frações dela: é assim que o jogo recorta.
+/// (Recortar com `scroll_view` não serve: só as últimas criadas apareciam.)
+fn crop(w: f32, (x, y, iw, ih): (f32, f32, f32, f32)) -> String {
+    format!("rect: {{ x: {:.6}; y: {:.6}; w: {:.6}; h: {:.6}; }}", (-x / iw).max(0.0), (-y / ih).max(0.0), (w / iw).min(1.0), (CARD_H / ih).min(1.0))
+}
+
 fn art_source(id: &str, w: f32, source: &str) -> String {
-    let (x, y, iw, ih) = art_rect(w, art::face(source));
-    // A rolagem, sem barra, serve para cortar o que passa do quadro.
-    format!(
-        r##"{id}:scroll_view {{
-  width: {w}px; height: {CARD_H}px; speed: 0; bar_width: 0; ignore_event: true;
-  bar: {{ source: "asset/base/sprite/white"; color: #00000000; hover: {{ color: #00000000; }} }}
-  back: {{ source: "asset/base/sprite/white"; color: #00000000; }}
-  #contents:empty {{
-    width: {w}px; height: {CARD_H}px; ignore_event: true;
-    #img:image {{ x: {x}px; y: {y}px; width: {iw}px; height: {ih}px; source: "{source}"; ignore_event: true; }}
-    #sweep:empty {{
-      x: -200px; width: 120px; height: {CARD_H}px; ignore_event: true;
-      #a:color {{ width: 120px; height: 100%; color: #ffffff18; ignore_event: true; }}
-      #b:color {{ x: 25px; width: 70px; height: 100%; color: #ffffff20; ignore_event: true; }}
-      #c:color {{ x: 50px; width: 20px; height: 100%; color: #ffffff40; ignore_event: true; }}
-    }}
-  }}
-}}"##
-    )
+    let rect = crop(w, art_rect(w, art::face(source)));
+    format!(r##"{id}:image {{ width: {w}px; height: {CARD_H}px; source: "{source}"; {rect} ignore_event: true; }}"##)
 }
 
 /// Texto e símbolo do cartão.
@@ -405,7 +427,7 @@ pub fn set_art(ctx: &mut StableClient<'_>, s: usize, i: usize, slot: &str, art: 
 
 /// Para o log: onde ficou a imagem do cartão.
 pub fn art_node(s: usize, i: usize) -> String {
-    format!("{}.art.pic.contents.img", card(s, i))
+    format!("{}.art.pic", card(s, i))
 }
 
 pub fn set_name(ctx: &mut StableClient<'_>, s: usize, i: usize, name: &str) {
@@ -475,7 +497,7 @@ pub fn animate_lock(ctx: &mut StableClient<'_>, s: usize, i: usize, t: f32) {
     ctx.ui_set_properties(&format!("{card}.scan"), &format!("y: {}px; color: #ffffff{};", (k * (CARD_H - 3.0)).round(), hex(0.8 * (1.0 - k))));
 }
 
-/// Um nó por cartão. Eles não são removidos no fim, só escondidos: ver `end_splash`.
+/// Um nó por cartão. No fim é só escondido.
 fn splash_path(s: usize, i: usize) -> String {
     format!("main.dr_splash_{}_{i}", SIDES[s])
 }
@@ -496,11 +518,17 @@ fn splash_source(s: usize, i: usize, champ: &str, player: &str, art: &str) -> St
     let shades: String = (0..SHADES)
         .map(|b| format!("#s{b}:color {{ x: {}px; width: 48px; height: 100%; color: #00000000; ignore_event: true; }} ", if s == 0 { b * 48 } else { 752 - b * 48 }))
         .collect();
+    let sweep: String = SWEEP
+        .iter()
+        .enumerate()
+        .map(|(b, (_, _, a))| format!("#w{b}:color {{ width: 0px; height: 100%; color: #ffffff{a}; ignore_event: true; }} "))
+        .collect();
     format!(
         r##"dr_splash_{side}_{i}:empty {{
   y: {TOP}px; width: {ROW_W}px; height: {CARD_H}px; visible: false; ignore_event: true;
   #bg:color {{ width: 100%; height: 100%; color: {tint}; ignore_event: true; }}
   #{pic}
+  {sweep}
   #text:empty {{
     width: {ROW_W}px; height: {CARD_H}px; visible: false; ignore_event: true;
     {shades}
@@ -519,7 +547,6 @@ fn splash_source(s: usize, i: usize, champ: &str, player: &str, art: &str) -> St
     )
 }
 
-/// Só esconde. Criar e remover imagens iguais no mesmo quadro deixava o cartão sem a dele.
 pub fn end_splash(ctx: &mut StableClient<'_>, s: usize, i: usize) {
     show_splash(ctx, s, i, false);
 }
@@ -546,18 +573,15 @@ pub fn animate_splash(ctx: &mut StableClient<'_>, s: usize, i: usize, face: f32,
     let w = (CARD_W + (ROW_W - CARD_W) * open).round();
     // Nas pontas da fileira, abre só para o lado que tem espaço.
     let x = (card_x(s, i) + (card_x(s, 0) - card_x(s, i)) * open).round();
-    let (ix, iy, iw, ih) = splash_image(w, face, t);
     ctx.ui_set_properties(&root, &format!("x: {x}px; width: {w}px;"));
     paint(ctx, &format!("{root}.bg"), TINTS[s], alpha);
-    ctx.ui_set_properties(&format!("{root}.pic"), &format!("width: {w}px;"));
-    ctx.ui_set_properties(&format!("{root}.pic.contents"), &format!("width: {w}px;"));
-    ctx.ui_set_properties(
-        &format!("{root}.pic.contents.img"),
-        &format!("x: {ix}px; y: {iy}px; width: {iw}px; height: {ih}px; color: #ffffff{};", hex(alpha)),
-    );
+    ctx.ui_set_properties(&format!("{root}.pic"), &format!("width: {w}px; color: #ffffff{}; {}", hex(alpha), crop(w, splash_image(w, face, t))));
     // Reflexo que atravessa a arte logo depois de abrir.
     let sweep = -200.0 + 1100.0 * smooth((t - 0.3) / 0.8);
-    ctx.ui_set_properties(&format!("{root}.pic.contents.sweep"), &format!("x: {}px;", sweep.round()));
+    for (b, (dx, width, _)) in SWEEP.iter().enumerate() {
+        let (from, to) = ((sweep + dx).clamp(0.0, w), (sweep + dx + width).clamp(0.0, w));
+        ctx.ui_set_properties(&format!("{root}.w{b}"), &format!("x: {}px; width: {}px;", from.round(), (to - from).round()));
+    }
     paint(ctx, &format!("{root}.flash"), "#ffffff", 0.7 * (1.0 - ease(t / 0.4)));
     paint(ctx, &format!("{root}.frame"), GOLD, 0.9 * alpha);
 

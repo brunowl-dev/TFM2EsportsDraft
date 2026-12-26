@@ -108,6 +108,8 @@ struct State {
     swap_rows: usize,
     /// Quantos registros de posição já foram para o log nesta tela.
     dumps: u32,
+    /// Segundo em que a troca abriu, até o Toolbox ir para o log.
+    toolbox_log: Option<f32>,
 }
 
 struct Client {
@@ -168,6 +170,14 @@ impl StableExtension for Client {
         if due(&mut st.checked, CHECK) {
             if st.swap {
                 self.follow_swap(ctx, st, t);
+                if st.toolbox_log.is_some_and(|from| t - from > 6.0) {
+                    st.toolbox_log = None;
+                    for slot in st.slots.iter().flatten() {
+                        for node in board::toolbox_nodes(ctx, slot) {
+                            log_line(&format!("  toolbox {node}: texto={:?} visivel={:?} rect={:?}", ctx.ui_text(&node), ctx.ui_visible(&node), ctx.ui_node_rect(&node)));
+                        }
+                    }
+                }
             } else {
                 self.update_cards(ctx, st, t);
                 update_turn(ctx, st);
@@ -288,6 +298,7 @@ fn start_swap(ctx: &mut StableClient<'_>, st: &mut State, t: f32) {
         finish_splash(ctx, st, s, t);
     }
     board::move_tools(ctx);
+    st.toolbox_log = Some(t);
     log_line(&format!("troca: tamanhos={:?}", st.sizes));
 }
 
@@ -394,7 +405,9 @@ impl Client {
                 if std::mem::replace(&mut st.seen[s][i], size) != size {
                     continue;
                 }
-                let champ = champ_by_size(&st.sizes[s], size);
+                let picks: Vec<String> = st.sizes[s].iter().map(|(c, _)| c.clone()).collect();
+                let hidden = !st.sizes[s].iter().any(|(_, k)| same_size(*k, size));
+                let champ = if hidden { board::toolbox_guess(ctx, &st.slots[s][i], &picks) } else { champ_by_size(&st.sizes[s], size) };
                 if champ == st.champs[s][i] {
                     continue;
                 }
@@ -414,9 +427,13 @@ fn badge_slot(text: &str) -> Option<usize> {
     text.trim().parse::<usize>().ok()?.checked_sub(1)
 }
 
+fn same_size(a: (f32, f32), b: (f32, f32)) -> bool {
+    (a.0 - b.0).abs() < 0.5 && (a.1 - b.1).abs() < 0.5
+}
+
 /// None se dois campeões do time têm o mesmo tamanho: aí o cartão fica com o desenho do jogo, que está certo.
 fn champ_by_size(sizes: &[(String, (f32, f32))], size: (f32, f32)) -> Option<String> {
-    let mut same = sizes.iter().filter(|(_, s)| (s.0 - size.0).abs() < 0.5 && (s.1 - size.1).abs() < 0.5);
+    let mut same = sizes.iter().filter(|(_, s)| same_size(*s, size));
     match (same.next(), same.next()) {
         (Some((champ, _)), None) => Some(champ.clone()),
         _ => None,

@@ -3,7 +3,7 @@
 Ideia do autor (2026-12-26): a tela de escolha e banimento (ban/pick) do **Teamfight Manager 2** no estilo das transmissões
 de LoL, com o visual de cada liga, como o `../EsportsScoreboards` faz com a partida. Nome da pasta provisório.
 
-**Estado (2026-12-26, v0.4.1): instalada, animações e correções ainda não vistas no jogo.** Na v0.3.3 a arte já aparecia nos
+**Estado (2026-12-26, v0.4.2): instalada, animações e correções ainda não vistas no jogo.** Na v0.3.3 a arte já aparecia nos
 cartões depois da troca, mas ficava vazia nos que recebiam a imagem na hora da escolha. O que acontece vai para `%APPDATA%\TFM2EsportsDraft\mod.log` (`recusado` =
 propriedade que o jogo não aceitou; `posicoes` = onde cada nó ficou; `escolha ... sem par` = campeão não identificado).
 View Plus e `bp_board` devem ficar desligados. Repositório (público): https://github.com/brunowl-dev/TFM2EsportsDraft
@@ -41,8 +41,8 @@ liberou rodar o `install.bat` quando for preciso.
   O recorte é centrado no rosto (`FACES`, medido para o pacote do autor e o original); em outro pacote, no meio.
   `ModData\illust` (imagens soltas do View Plus) não serve: não é pasta de mod.
 - Quem escolheu o quê: o número que o jogo mostra na grade é a ordem da escolha, e os cartões se enchem nessa ordem.
-- **Arte vazia no cartão** (v0.3.3): só acontecia quando o cartão e o destaque criavam a mesma imagem no mesmo quadro. Causa exata não
-  confirmada. Agora a do cartão entra depois (`PLACE`) e o nó do destaque só é escondido, nunca removido.
+- **Recorte da arte:** `rect` da própria imagem, em frações (0 a 1). Com `scroll_view`, só as últimas criadas apareciam (até a v0.4.1).
+- Na troca, o jogo esconde a ordem do adversário ("?"). Lemos o palpite do Drafter's Toolbox, se estiver ligado (`toolbox_guess`).
 - Na troca, o palco sai e só fica a tela de troca (pedido do autor).
 - Na troca, os campeões mudam de cartão. A API não diz quais; reconhecemos pelo tamanho do desenho do jogo, que varia por campeão. Dois
   do mesmo tamanho no time = desenho do jogo.
