@@ -3,6 +3,9 @@
 Ideia do autor (2026-12-26): a tela de escolha e banimento (ban/pick) do **Teamfight Manager 2** no estilo das transmissões
 de LoL, com o visual de cada liga, como o `../EsportsScoreboards` faz com a partida. Nome da pasta provisório.
 
+**v0.13.0 (2026-12-26):** menos travadas, idioma da liga e acabamento (seções abaixo). O autor viu no jogo a LCK em coreano e aprovou: média de
+0,35 ms por quadro, pior 1,3 ms, montagem 7 ms. Falta ver: palco, LEC, e a busca no save (`serie: save` não apareceu nesse teste).
+
 **Estado (2026-12-26, v0.12.4):** visto no jogo em vídeo até a v0.10.0 (visual Worlds, com e sem a fonte 8-bit): fontes, degradê, logo, nome em pé, artes nos bans, ban da vez
 mais claro, linha do turno, destaques, troca e etiqueta do Toolbox no topo do cartão. No save do autor (v0.11.1, visual CBLOL): cronômetro e cartões com maestria certos. Falta ver, da v0.11.2: nome do campeão à esquerda nos vermelhos em pé e a arte seguindo a etiqueta do Toolbox na troca. Da v0.12.0: cores dos times (log: `logos` e `visual`) e vitórias da série na cor do time (log: `serie`), quadrados embaixo da sigla e rótulos de patch do Toolbox dentro do painel da habilidade. Faltam os outros visuais. O que acontece vai para
 `%APPDATA%\TFM2EsportsDraft\mod.log` (`recusado` = propriedade que o jogo não aceitou; `posicoes` = onde cada nó ficou; `troca ... None` =
@@ -66,6 +69,32 @@ liberou rodar o `install.bat` quando for preciso.
   `main.timer_area.timer_bar_bg.timer_bar` sobre 220); em exibição ele fica desligado.
 - Cronômetro (pedido do autor): número entre as siglas (`clock`, `set_clock`), lido do `timer_text` do jogo; o "Bo1" desce enquanto ele
   aparece. No log: `cronometro`.
+
+- **Idioma da liga** (pedido do autor, v0.13.0): caixa no seletor, `local=1`, desligada por padrão. LCK em coreano, LPL em chinês, CBLOL em
+  português (`lang.rs`): fases, "BANNED", "SWAP" e nomes dos campeões, que saem dos textos do jogo (`src/names.tsv`, de `unique_sizes.py`, fora
+  do git; sem ele não compila). Internacionais e as outras ligas ficam em inglês. Nas referências, LCK e LPL usam **inglês** no placar, e só
+  o CBLOL mistura ("LADO AZUL"). Os textos do próprio jogo ("Bo1", nome da partida) seguem o idioma dele. O português do jogo não traduz todos os campeões.
+- **Acabamento** (v0.13.0): sombra do lado do nome em pé (`shade_<lado>.png`), divisórias inteiras nesses visuais, linha embaixo no CBLOL, e na
+  LEC o degradê contínuo entre os cartões (`fade_<lado>.png`) e névoa (`fog.png`): imagens de 800 px, e cada cartão mostra um quinto.
+
+## Publicar no Workshop
+
+- Texto da página: `WORKSHOP.md`. `install.bat`, depois `package.bat`: monta `dist/tfm2_esports_draft/`, sem os `logo_user_*`. É essa pasta que vai no
+  `TFM2ModUploader.exe` (pasta do jogo). Quem envia é o autor.
+- O uploader grava `mod.workshop_id` na pasta enviada. Rodar `package.bat` de novo o traz para `mod/`: commitar. Sem ele, a próxima
+  publicação cria outro item.
+- Depois de publicar e assinar, tirar a cópia local de `mods\` e abrir o seletor da pasta do Workshop, que refaz os `logo_user_*`.
+- `previews/*.jpg` e a capa (`preview.png`): `python tools/make_previews.py`. São montagens, e a imagem diz isso; limite de 1 MB cada. As ilustrações
+  são do pacote de Oppi/Meoewi e Leef: sempre com crédito. `previews/seletor.png` é a janela do seletor.
+
+## Desempenho
+
+- Medido no log da v0.12.4: a busca das vitórias no save levava ~550 ms de uma vez, até três vezes por draft (aos 0, 4 e 10 s). Agora
+  é aos poucos, 1 ms por quadro (`series::Search`): a API só atende dentro do quadro, então não dá para usar outra thread.
+- Os bonecos (~1.000 retângulos) só são montados quando o palco aparece. O log fica aberto e vira `mod.old.log` acima de 1 MB.
+- `desempenho: montar ..., media ..., pior ...` sai no log ao fim de cada draft: é a medida do custo por quadro.
+- Não espaçar `hold_slots`, `hold_list` e `hold_buttons`, nem condicioná-los à posição lida: o jogo reescreve os nós a cada quadro, e a posição é
+  a do quadro anterior.
 
 ## Código (`mod/tfm2_esports_draft/src/`)
 

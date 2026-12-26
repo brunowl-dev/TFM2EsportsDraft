@@ -1,0 +1,96 @@
+MOD FEITO POR UM BRASILEIRO!
+
+[b]Português[/b]
+A tela de escolha e banimento das transmissões de LoL dentro do Teamfight Manager 2.
+
+[list]
+[*][b]9 visuais[/b]: padrão (neutro), Worlds, MSI, LCK, LPL, LEC, LCS, LCP e CBLOL.
+[*][b]Usa a arte que você já tem[/b]: os cartões mostram a ilustração do pacote que você assina (qualquer mod com a pasta BanPickIllust). Sem pacote, aparece o desenho do próprio jogo.
+[*][b]Animações[/b]: entrada da tela, destaque de cada escolha e de cada ban, e a linha do turno, que se fecha com o cronômetro.
+[*][b]Palco[/b]: um botão troca a lista de campeões pelo palco, com os jogadores dos dois times sentados. Na sua vez, a lista volta sozinha.
+[*][b]Fase de troca[/b]: a arte acompanha o campeão quando ele muda de jogador.
+[*][b]Cores dos times[/b]: as vitórias na série usam a cor do logo de cada time do seu save. Em CBLOL, LCS, LEC e LCP, o visual inteiro também. Não gostou de uma? Troque no seletor, em "Cores dos times".
+[*][b]Idioma da liga[/b]: se quiser, LCK em coreano, LPL em chinês e CBLOL em português. É uma caixa no seletor.
+[*][b]Fonte 8-bit[/b]: opcional, em qualquer visual.
+[*][b]Crie o seu[/b]: escolha as cores, a fonte e o logo. Reinicie o jogo depois de pôr um logo novo.
+[/list]
+
+[b]Como usar[/b]: ative o mod, abra o [i]TFM2DraftPicker.exe[/i] na pasta do mod (dentro de steamapps\workshop\content\3009300) e clique em um visual. Ele vale a partir do próximo draft, sem reiniciar o jogo.
+
+[b]As ilustrações das imagens não vêm no mod.[/b] Para ter artes assim, assine também o Pixel Base Game Illustration, de Oppi/Meoewi e Leef: https://steamcommunity.com/sharedfiles/filedetails/?id=3833392540
+
+[b]Não use junto com[/b]
+[list]
+[*][b]Ban/Pick View Plus[/b] e [b]BP Broadcast Board[/b]: redesenham a mesma tela.
+[/list]
+
+[b]Podem se sobrepor (não testados)[/b]
+[list]
+[*]Outros mods que mudam a tela de draft ou a aparência dos campeões do jogo.
+[/list]
+Se algo ficar torto, desligue um mod por vez e me conte qual foi nos comentários.
+
+[b]Usados junto nos meus testes[/b]: Esports Scoreboards (o placar da partida, no mesmo estilo), Drafter's Toolbox, Lane Rules, Draft Brain, Esports Names, Real Sponsors, Riot Games Item Expansion Pack, Item Scroller, Smarter Combat AI, Lane AI Sync e Transfer & Salary Rework.
+
+[b]Limitações[/b]
+[list]
+[*]Feito para a versão 0.8.0 do jogo. Depois de uma atualização do jogo, o mod fica desligado até eu lançar a versão nova.
+[*]Testado em 1920x1080. No tamanho grande de interface, o mod não muda nada.
+[*]Na troca, quando o jogo esconde a ordem do adversário, a posição dos campeões dele pode não ser a final.
+[*]O seu visual sumiu depois de uma atualização? Abra o seletor uma vez e reinicie o jogo.
+[/list]
+O mod não altera o seu save: só lê os times e os jogadores que estão nele.
+
+---
+
+[b]English[/b]
+The LoL broadcast ban/pick screen inside Teamfight Manager 2.
+
+[list]
+[*][b]9 looks[/b]: default (neutral), Worlds, MSI, LCK, LPL, LEC, LCS, LCP and CBLOL.
+[*][b]Uses the art you already have[/b]: the cards show the illustrations of the pack you are subscribed to (any mod with a BanPickIllust folder). Without a pack, you get the game's own sprites.
+[*][b]Animations[/b]: screen intro, a highlight for every pick and ban, and a turn line that closes in with the timer.
+[*][b]Stage[/b]: a button swaps the champion list for the stage, with the players of both teams in their seats. On your turn, the list comes back by itself.
+[*][b]Swap phase[/b]: the art follows each champion when it moves to another player.
+[*][b]Team colors[/b]: series wins use the color of each team's logo in your save. In CBLOL, LCS, LEC and LCP, so does the whole look. Change any of them in the picker, under "Team colors".
+[*][b]League language[/b]: optionally, LCK in Korean, LPL in Chinese and CBLOL in Portuguese. It is a checkbox in the picker.
+[*][b]8-bit font[/b]: optional, on any look.
+[*][b]Make your own[/b]: pick the colors, the font and the logo. Restart the game after adding a new logo.
+[/list]
+
+[b]How to use[/b]: enable the mod, open [i]TFM2DraftPicker.exe[/i] in the mod folder (inside steamapps\workshop\content\3009300) and click a look. It applies from the next draft on, with no restart.
+
+[b]The illustrations in the images are not included.[/b] For art like that, also subscribe to Pixel Base Game Illustration, by Oppi/Meoewi and Leef: https://steamcommunity.com/sharedfiles/filedetails/?id=3833392540
+
+[b]Do not use with[/b]
+[list]
+[*][b]Ban/Pick View Plus[/b] and [b]BP Broadcast Board[/b]: they redraw the same screen.
+[/list]
+
+[b]May overlap (not tested)[/b]
+[list]
+[*]Other mods that change the draft screen or the look of the base game champions.
+[/list]
+If something looks off, disable one mod at a time and tell me which one in the comments.
+
+[b]Used together in my tests[/b]: Esports Scoreboards (the match scoreboard, in the same style), Drafter's Toolbox, Lane Rules, Draft Brain, Esports Names, Real Sponsors, Riot Games Item Expansion Pack, Item Scroller, Smarter Combat AI, Lane AI Sync and Transfer & Salary Rework.
+
+[b]Limitations[/b]
+[list]
+[*]Made for game version 0.8.0. After a game update, the mod stays off until I release a new version.
+[*]Tested at 1920x1080. With the large interface size, the mod changes nothing.
+[*]In the swap phase, when the game hides the opponent's order, their champions may not be shown in their final positions.
+[*]Your own look vanished after an update? Open the picker once and restart the game.
+[/list]
+The mod does not change your save: it only reads the teams and players in it.
+
+---
+
+[b]한국어[/b]: LoL 중계 스타일 밴픽 화면 9종. 모드 폴더의 [i]TFM2DraftPicker.exe[/i]에서 선택하거나 직접 만드세요. Ban/Pick View Plus, BP Broadcast Board와 함께 사용하지 마세요.
+
+[b]中文[/b]: 9 款 LoL 转播风格禁选界面。打开模组文件夹中的 [i]TFM2DraftPicker.exe[/i] 选择或自制界面。请勿与 Ban/Pick View Plus、BP Broadcast Board 同时使用。
+
+---
+
+Mod de fã, sem vínculo com a Riot Games, a Team Samoyed ou as ligas; nomes e logos pertencem aos seus donos. / Fan-made mod, not affiliated with Riot Games, Team Samoyed or the leagues; names and logos belong to their owners.
+Código escrito pelo Claude (IA da Anthropic) / Code written by Claude (Anthropic AI): https://github.com/brunowl-dev/TFM2EsportsDraft
