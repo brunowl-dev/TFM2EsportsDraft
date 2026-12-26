@@ -1,0 +1,34 @@
+@echo off
+rem Compila o mod e instala em <jogo>\mods\tfm2_esports_draft\.
+rem Uso: install.bat ["C:\caminho\do\Teamfight Manager2"]
+setlocal
+set GAME=%~1
+if "%GAME%"=="" set GAME=C:\Program Files (x86)\Steam\steamapps\common\Teamfight Manager2
+if not exist "%GAME%\TeamfightManager2.exe" (
+  echo Nao achei o jogo em "%GAME%". Passe a pasta do jogo como argumento.
+  exit /b 1
+)
+set PATH=%USERPROFILE%\.cargo\bin;%PATH%
+cd /d "%~dp0"
+
+rem Aberto, ele trava a DLL e a instalacao pararia no meio.
+tasklist | findstr /i "TeamfightManager2.exe" >nul && (
+  echo Feche o jogo e rode de novo.
+  exit /b 1
+)
+
+if not exist "mod\mod-api-stable" (
+  echo Copiando o SDK do jogo para mod\mod-api-stable...
+  xcopy /e /i /q /y "%GAME%\mod-sdk-stable\mod-api-stable" "mod\mod-api-stable" >nul || exit /b 1
+)
+
+pushd mod\tfm2_esports_draft
+cargo test --quiet || (popd & exit /b 1)
+cargo build --release || (popd & exit /b 1)
+popd
+
+set DEST=%GAME%\mods\tfm2_esports_draft
+if not exist "%DEST%" mkdir "%DEST%"
+copy /y "mod\tfm2_esports_draft\target\release\tfm2_esports_draft.dll" "%DEST%\" >nul || exit /b 1
+copy /y "mod\tfm2_esports_draft\mod.mod_info" "%DEST%\" >nul || exit /b 1
+echo Instalado em "%DEST%".

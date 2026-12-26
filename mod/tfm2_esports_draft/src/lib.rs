@@ -1,0 +1,480 @@
+//! TFM2 Esports Draft: tela de escolha e banimento no estilo das transmissões de LoL.
+//!
+//! `board` cuida dos cartões e da lista de campeões; `stage`, do palco; `players`, dos bonecos; `art`, das
+//! artes instaladas; aqui fica o ciclo da tela. O que acontece vai para %APPDATA%\TFM2EsportsDraft\mod.log.
+
+mod art;
+mod board;
+mod players;
+mod stage;
+
+use std::io::Write;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use mod_api_stable::{
+    declare_stable_mod, StableClient, StableExtension, StableHost, StableMod, UiEventKindV1,
+};
+
+const MOD_ID: &str = "tfm2_esports_draft";
+const SIDES: [&str; 2] = ["blue", "red"];
+/// A API não tem uma cena própria para o draft: ele é reconhecido por este nó. Só `main` não serve,
+/// porque outras telas podem usar o mesmo nome.
+const DRAFT: &str = "main.bottom.blue_side.bans";
+/// Nó nosso: se sumiu, o jogo montou uma tela nova.
+const MARKER: &str = "main.background.dr_stage";
+const REFRESH: Duration = Duration::from_millis(500);
+/// Escolhas e turno: rápido, para o destaque sair junto com o clique.
+const CHECK: Duration = Duration::from_millis(100);
+/// Um botão para cada modo: nó, texto e se leva ao palco.
+const BUTTONS: [(&str, &str, bool); 2] = [("dr_to_stage", "View Stage", true), ("dr_to_list", "View Champion List", false)];
+const GRID: &str = "main.champions.contents";
+/// Avisos de tela cheia: os botões, criados depois deles, ficariam por cima.
+const OVERLAYS: [&str; 3] = ["main.swap", "main.fade", "main.phase_indicator"];
+/// Também é de tela cheia, mas dura o draft inteiro: esconde os botões, não o destaque das escolhas.
+const COACH: &str = "main.coach_delegation_indicator";
+
+/// true = palco; false = lista de campeões.
+static STAGE: AtomicBool = AtomicBool::new(false);
+
+fn init(_host: &StableHost) -> StableMod {
+    log_line(&format!("==== init: v{}", env!("CARGO_PKG_VERSION")));
+    let art = art::find();
+    log_line(&format!("artes instaladas: {}", art.len()));
+    let mut decl = StableMod::new(MOD_ID);
+    decl.set_extension(Client { art, st: Mutex::default() });
+    decl
+}
+
+declare_stable_mod!(init);
+
+fn log_line(msg: &str) {
+    let dir = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default().join("TFM2EsportsDraft");
+    let _ = std::fs::create_dir_all(&dir);
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("mod.log")) {
+        let _ = writeln!(f, "{msg}");
+    }
+}
+
+fn set(ctx: &mut StableClient<'_>, path: &str, props: &str) {
+    if !ctx.ui_set_properties(path, props) {
+        log_line(&format!("recusado {path}: {props}"));
+    }
+}
+
+struct Splash {
+    card: usize,
+    art: String,
+    start: f32,
+    /// A arte já está no cartão, por baixo do destaque.
+    placed: bool,
+}
+
+#[derive(Default)]
+struct State {
+    /// Já avisou no log que esta versão da tela não é suportada.
+    unsupported: bool,
+    opened: Option<Instant>,
+    /// Segundos desde a abertura, no quadro anterior.
+    last: f32,
+    intro_done: bool,
+    checked: Option<Instant>,
+    refreshed: Option<Instant>,
+    /// Modo que está na tela; None = ainda não aplicado.
+    stage: Option<bool>,
+    /// O mesmo para os botões; dentro, None = escondidos por um aviso.
+    buttons: Option<Option<bool>>,
+    filled: bool,
+    slots: [Vec<String>; 2],
+    names: [Vec<String>; 2],
+    /// Cartões preenchidos e o campeão de cada um, se já identificado.
+    done: [Vec<bool>; 2],
+    champs: [Vec<Option<String>>; 2],
+    /// Tamanho do desenho de cada campeão escolhido: ver `board::icon_size`.
+    sizes: [Vec<(String, (f32, f32))>; 2],
+    step: String,
+    /// Lado da vez e cartões que escolhem agora.
+    active: Option<usize>,
+    turn: [Vec<bool>; 2],
+    /// Destaque em andamento em cada lado.
+    splash: [Option<Splash>; 2],
+    /// Cartões brilhando: lado, cartão e o segundo em que começou.
+    locks: Vec<(usize, usize, f32)>,
+    /// Tamanho do desenho de cada cartão na última olhada, durante a troca.
+    seen: [[(f32, f32); 5]; 2],
+    swap: bool,
+    swap_rows: usize,
+    /// Quantos registros de posição já foram para o log nesta tela.
+    dumps: u32,
+}
+
+struct Client {
+    art: art::Art,
+    st: Mutex<State>,
+}
+
+impl StableExtension for Client {
+    fn post_update(&self, ctx: &mut StableClient<'_>, _dt_micros: u64) {
+        if !ctx.ui_exists(DRAFT) {
+            return;
+        }
+        let mut st = self.st.lock().unwrap_or_else(|e| e.into_inner());
+        let st = &mut *st;
+        if !ctx.ui_exists(MARKER) {
+            // Largura 0 = primeiro quadro: o jogo ainda não calculou o layout.
+            if ctx.ui_node_rect("main.bottom").map_or(true, |r| r.2 <= 0.0) {
+                return;
+            }
+            if !board::supported(ctx) {
+                if !st.unsupported {
+                    log_line(&format!("tela nao suportada: {:?}", ctx.ui_node_rect("main.champions_bg")));
+                }
+                st.unsupported = true;
+                return;
+            }
+            log_line("---- draft novo");
+            stage::spawn(ctx);
+            if !ctx.ui_exists(MARKER) {
+                return;
+            }
+            *st = State { opened: Some(Instant::now()), ..State::default() };
+            board::build(ctx);
+            spawn_buttons(ctx);
+        }
+        let t = st.opened.map_or(0.0, |o| o.elapsed().as_secs_f32());
+        if !st.swap && ctx.ui_visible("main.swap") == Some(true) {
+            start_swap(ctx, st, t);
+        }
+        // Na troca, só a tela de troca.
+        let stage = STAGE.load(Ordering::Relaxed) && !st.swap;
+        if st.stage != Some(stage) {
+            st.stage = Some(stage);
+            stage::show(ctx, stage);
+            board::place_list(ctx, stage);
+        }
+        let covered = OVERLAYS.iter().any(|n| ctx.ui_visible(n) == Some(true));
+        let shown = (!covered && ctx.ui_visible(COACH) != Some(true)).then_some(stage);
+        if st.buttons != Some(shown) {
+            st.buttons = Some(shown);
+            for (node, _, to_stage) in BUTTONS {
+                ctx.ui_set_visible(&format!("main.{node}"), shown == Some(!to_stage));
+            }
+        }
+        if due(&mut st.refreshed, REFRESH) {
+            self.refresh(ctx, st, stage);
+        }
+        if due(&mut st.checked, CHECK) {
+            if st.swap {
+                self.follow_swap(ctx, st, t);
+            } else {
+                self.update_cards(ctx, st, t);
+                update_turn(ctx, st);
+            }
+        }
+        for slots in &st.slots {
+            board::hold_slots(ctx, slots);
+        }
+        board::hold_hints(ctx);
+        animate(ctx, st, t, stage, covered);
+        st.last = t;
+    }
+}
+
+fn due(last: &mut Option<Instant>, every: Duration) -> bool {
+    let now = last.map_or(true, |t| t.elapsed() >= every);
+    if now {
+        *last = Some(Instant::now());
+    }
+    now
+}
+
+/// Só mexe no que está em movimento: parado, o draft não custa quase nada.
+fn animate(ctx: &mut StableClient<'_>, st: &mut State, t: f32, stage: bool, covered: bool) {
+    if !st.intro_done {
+        board::intro(ctx, t);
+        st.intro_done = t >= board::INTRO;
+    }
+    if stage {
+        board::hold_list(ctx);
+        stage::animate(ctx, t, st.last);
+    }
+    board::animate_turn(ctx, t, st.active, &st.turn);
+    for s in 0..2 {
+        let Some(splash) = &mut st.splash[s] else { continue };
+        let (i, since) = (splash.card, t - splash.start);
+        if since >= board::PLACE && !splash.placed {
+            splash.placed = true;
+            board::set_art(ctx, s, i, &st.slots[s][i], Some(&splash.art));
+        }
+        if since >= board::SPLASH {
+            finish_splash(ctx, st, s, t);
+            continue;
+        }
+        board::animate_splash(ctx, s, i, art::face(&splash.art), since);
+        board::show_splash(ctx, s, i, !covered);
+    }
+    for &(s, i, start) in &st.locks {
+        board::animate_lock(ctx, s, i, (t - start).min(board::LOCK));
+    }
+    st.locks.retain(|l| t - l.2 < board::LOCK);
+}
+
+/// Encerra o destaque do lado, se houver: a arte fica no cartão, que brilha.
+fn finish_splash(ctx: &mut StableClient<'_>, st: &mut State, s: usize, t: f32) {
+    let Some(splash) = st.splash[s].take() else { return };
+    let i = splash.card;
+    if let Some(slot) = st.slots[s].get(i).filter(|_| !splash.placed) {
+        board::set_art(ctx, s, i, slot, Some(&splash.art));
+    }
+    board::end_splash(ctx, s, i);
+    st.locks.push((s, i, t));
+}
+
+fn champ_name(ctx: &StableClient<'_>, champ: &str) -> String {
+    ctx.ui_text(&format!("{GRID}.{champ}.name")).unwrap_or_default().trim().to_string()
+}
+
+fn spawn_buttons(ctx: &mut StableClient<'_>) {
+    for (node, text, to_stage) in BUTTONS {
+        let source = format!(
+            r##"{node}:color_icon_button {{
+  @"asset/base/style/main#secondary_button";
+  x: 840px; y: 778px; width: 240px; height: 40px; visible: false;
+  text: {{ font: "asset/base/font/set/bold"; text: "{text}"; align_x: Center; align_y: Center; size: 16; }}
+}}"##
+        );
+        let ok = ctx.ui_spawn_source("main", &source)
+            && ctx.ui_register_path_events(&format!("main.{node}"), move |ctx| {
+                if ctx.ui_current_event().is_some_and(|e| e.kind == Some(UiEventKindV1::Click)) {
+                    STAGE.store(to_stage, Ordering::Relaxed);
+                }
+            });
+        log_line(&format!("botao {node}: {ok}"));
+    }
+}
+
+/// De quem é a vez, pelos marcadores do próprio jogo nos bans e nas escolhas.
+fn update_turn(ctx: &mut StableClient<'_>, st: &mut State) {
+    let on = |path: String| ctx.ui_visible(&path) == Some(true);
+    let turn = [0, 1].map(|s| st.slots[s].iter().map(|n| on(format!("{n}.in_turn"))).collect::<Vec<_>>());
+    let active = (0..2).find(|&s| {
+        let bans = format!("main.bottom.{}_side.bans", SIDES[s]);
+        turn[s].contains(&true)
+            || ctx.ui_child_names(&bans).iter().any(|b| on(format!("{bans}.{b}")) && on(format!("{bans}.{b}.in_turn")))
+    });
+    if active != st.active || turn != st.turn {
+        board::set_turn(ctx, active, &turn);
+        (st.active, st.turn) = (active, turn);
+    }
+}
+
+/// A API devolve o texto do jogo sem preencher os números ("Ban Phase ({Step}/{Total})"): só a fase serve.
+fn phase(step: &str) -> &'static str {
+    let step = step.to_lowercase();
+    ["swap", "ban", "pick"].iter().position(|p| {
+        // "banpick" é o nome da tela, não da fase.
+        step.replace("banpick", "").contains(p)
+    }).map_or("", |i| ["SWAP PHASE", "BAN PHASE", "PICK PHASE"][i])
+}
+
+fn start_swap(ctx: &mut StableClient<'_>, st: &mut State, t: f32) {
+    st.swap = true;
+    board::set_turn(ctx, None, &[vec![false; 5], vec![false; 5]]);
+    (st.active, st.turn, st.dumps) = (None, Default::default(), 0);
+    for s in 0..2 {
+        finish_splash(ctx, st, s, t);
+    }
+    board::move_tools(ctx);
+    log_line(&format!("troca: tamanhos={:?}", st.sizes));
+}
+
+impl Client {
+    fn refresh(&self, ctx: &mut StableClient<'_>, st: &mut State, stage: bool) {
+        board::place_list(ctx, stage);
+        board::fit_red_bans(ctx);
+        let step = if st.swap { "swap".into() } else { ctx.ui_text("main.header.step").unwrap_or_default() };
+        if step != st.step {
+            log_line(&format!("fase: {step:?}"));
+            board::set_step(ctx, phase(&step));
+            st.step = step;
+        }
+        for (s, side) in SIDES.iter().enumerate() {
+            let slots = board::slots(ctx, side);
+            // Cartão com a altura do jogo = recriado.
+            let reset = slots.first().and_then(|n| ctx.ui_node_rect(n)).is_some_and(|r| r.3 > 0.0 && r.3 < 200.0);
+            if slots != st.slots[s] || reset {
+                board::style_slots(ctx, s, &slots);
+                st.names[s] = vec![String::new(); slots.len()];
+                st.done[s] = vec![false; slots.len()];
+                st.champs[s] = vec![None; slots.len()];
+                st.slots[s] = slots;
+            }
+            for i in 0..st.slots[s].len().min(5) {
+                let name = ctx.ui_text(&format!("{}.wait.name", st.slots[s][i])).unwrap_or_default();
+                if name != st.names[s][i] {
+                    board::set_name(ctx, s, i, name.trim());
+                    st.names[s][i] = name;
+                }
+            }
+        }
+        if !st.filled {
+            st.filled = stage::fill(ctx, &st.names);
+        }
+        if st.swap && st.swap_rows == 0 {
+            st.swap_rows = board::shrink_swap(ctx);
+        }
+        // Dois registros: logo depois de montar e com o layout já calculado.
+        if st.dumps < 2 {
+            st.dumps += 1;
+            dump(ctx, st);
+        }
+    }
+
+    fn update_cards(&self, ctx: &mut StableClient<'_>, st: &mut State, t: f32) {
+        for (s, side) in SIDES.iter().enumerate() {
+            for i in 0..st.slots[s].len().min(5) {
+                let done = ctx.ui_visible(&format!("{}.done", st.slots[s][i])) == Some(true);
+                if done != st.done[s][i] {
+                    st.done[s][i] = done;
+                    st.champs[s][i] = None;
+                    // Escolha desfeita no meio do destaque.
+                    if st.splash[s].as_ref().is_some_and(|p| p.card == i) {
+                        st.splash[s] = None;
+                        board::end_splash(ctx, s, i);
+                    }
+                    board::set_pick(ctx, s, i, done, "");
+                    board::set_art(ctx, s, i, &st.slots[s][i], None);
+                }
+                if let (Some(champ), Some(size)) = (&st.champs[s][i], board::icon_size(ctx, &st.slots[s][i])) {
+                    st.sizes[s].retain(|(c, _)| c != champ);
+                    st.sizes[s].push((champ.clone(), size));
+                }
+            }
+            // Só varre a grade quando falta identificar alguém.
+            if !st.done[s].iter().zip(&st.champs[s]).any(|(d, c)| *d && c.is_none()) {
+                continue;
+            }
+            for champ in ctx.ui_child_names(GRID) {
+                let badge = format!("{GRID}.{champ}.{side}");
+                if ctx.ui_visible(&badge) != Some(true) {
+                    continue;
+                }
+                let text = ctx.ui_text(&format!("{badge}.text")).unwrap_or_default();
+                let Some(i) = badge_slot(&text).filter(|&i| i < 5 && st.done[s].get(i) == Some(&true) && st.champs[s][i].is_none()) else { continue };
+                log_line(&format!("escolha {side} {i}: {champ}"));
+                let name = champ_name(ctx, &champ);
+                let art = self.art_of(&champ);
+                board::set_pick(ctx, s, i, true, &name);
+                st.champs[s][i] = Some(champ);
+                // Um destaque por lado: o que estava em andamento termina já.
+                finish_splash(ctx, st, s, t);
+                if let Some(a) = art.filter(|a| board::start_splash(ctx, s, i, &name, st.names[s][i].trim(), a)) {
+                    st.splash[s] = Some(Splash { card: i, art: a.to_string(), start: t, placed: false });
+                } else {
+                    board::set_art(ctx, s, i, &st.slots[s][i], art);
+                    st.locks.push((s, i, t));
+                }
+            }
+        }
+    }
+
+    fn art_of(&self, champ: &str) -> Option<&str> {
+        self.art.get(&champ.to_lowercase()).map(String::as_str)
+    }
+
+    /// Na troca, os campeões mudam de cartão, e a API não diz qual foi para onde.
+    fn follow_swap(&self, ctx: &mut StableClient<'_>, st: &mut State, t: f32) {
+        for s in 0..2 {
+            for i in 0..st.slots[s].len().min(5) {
+                let Some(size) = board::icon_size(ctx, &st.slots[s][i]) else { continue };
+                // O jogo estreita o desenho enquanto vira o cartão: espera parar.
+                if std::mem::replace(&mut st.seen[s][i], size) != size {
+                    continue;
+                }
+                let champ = champ_by_size(&st.sizes[s], size);
+                if champ == st.champs[s][i] {
+                    continue;
+                }
+                log_line(&format!("troca {} {i}: {champ:?} {size:?}", SIDES[s]));
+                let name = champ.as_ref().map(|c| champ_name(ctx, c)).unwrap_or_default();
+                board::set_pick(ctx, s, i, true, &name);
+                board::set_art(ctx, s, i, &st.slots[s][i], champ.as_ref().and_then(|c| self.art_of(c)));
+                st.champs[s][i] = champ;
+                st.locks.push((s, i, t));
+            }
+        }
+    }
+}
+
+/// O número na grade é a ordem da escolha, e os cartões se enchem nessa ordem.
+fn badge_slot(text: &str) -> Option<usize> {
+    text.trim().parse::<usize>().ok()?.checked_sub(1)
+}
+
+/// None se dois campeões do time têm o mesmo tamanho: aí o cartão fica com o desenho do jogo, que está certo.
+fn champ_by_size(sizes: &[(String, (f32, f32))], size: (f32, f32)) -> Option<String> {
+    let mut same = sizes.iter().filter(|(_, s)| (s.0 - size.0).abs() < 0.5 && (s.1 - size.1).abs() < 0.5);
+    match (same.next(), same.next()) {
+        (Some((champ, _)), None) => Some(champ.clone()),
+        _ => None,
+    }
+}
+
+/// Posições reais, para conferir o layout pelo log.
+fn dump(ctx: &StableClient<'_>, st: &State) {
+    let mut nodes: Vec<String> = ["main.champions", "main.champion_info", "main.champion_info.skill1", "main.champion_info.ult",
+        "main.timer_area", "main.bottom", "main.bottom.blue_side.bans", "main.bottom.red_side.bans", "main.swap",
+        "main.swap.blue_table", "main.swap.red_table", "main.swap.bottom", "main.blue_picks", "main.red_picks", MARKER]
+        .map(String::from)
+        .to_vec();
+    nodes.extend(st.slots.iter().flatten().cloned());
+    for (s, side) in SIDES.iter().enumerate() {
+        nodes.extend((0..5).map(|i| board::art_node(s, i)));
+        // Para separar dois campeões do mesmo tamanho na troca.
+        nodes.extend((0..5).map(|i| format!("main.swap.{side}_table.swap_slot_{i}.data.champion.icon")));
+    }
+    log_line(&format!("posicoes (cena {:?}):", ctx.client_scene_kind()));
+    for n in nodes {
+        log_line(&format!("  {n}: visivel={:?} rect={:?}", ctx.ui_visible(&n), ctx.ui_node_rect(&n)));
+    }
+    for side in SIDES {
+        for table in [format!("main.bottom.{side}_side.bans"), format!("main.swap.{side}_table")] {
+            log_line(&format!("  {table}: filhos={:?}", ctx.ui_child_names(&table)));
+        }
+        for champ in st.champs.iter().flatten().flatten() {
+            let text = ctx.ui_text(&format!("{GRID}.{champ}.{side}.text"));
+            log_line(&format!("  {champ} {side}: texto={text:?}"));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn follows_the_swap_only_when_certain() {
+        let sizes = vec![("a".to_string(), (129.0, 153.0)), ("b".to_string(), (93.0, 147.0)), ("c".to_string(), (93.0, 147.0))];
+        assert_eq!(champ_by_size(&sizes, (129.0, 153.0)).as_deref(), Some("a"));
+        assert_eq!(champ_by_size(&sizes, (93.0, 147.0)), None);
+        assert_eq!(champ_by_size(&sizes, (50.0, 50.0)), None);
+    }
+
+    #[test]
+    fn badge_number_is_the_card() {
+        assert_eq!(badge_slot("1"), Some(0));
+        assert_eq!(badge_slot("0"), None);
+        assert_eq!(badge_slot(""), None);
+    }
+
+    #[test]
+    fn phase_comes_from_key_or_text() {
+        assert_eq!(phase("#asset/base/text/ui?banpick.ban_phase"), "BAN PHASE");
+        assert_eq!(phase("#asset/base/text/ui?banpick.pick_phase"), "PICK PHASE");
+        assert_eq!(phase("Pick Phase ({Step}/{Total})"), "PICK PHASE");
+        assert_eq!(phase("swap"), "SWAP PHASE");
+        assert_eq!(phase(""), "");
+    }
+}

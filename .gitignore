@@ -1,0 +1,8 @@
+# conteúdo do jogo e prints: não publicar
+original/
+referencias/
+target/
+mod/mod-api-stable/
+__pycache__/
+# peças dos jogadores, extraídas do jogo por tools/extract_players.py
+mod/tfm2_esports_draft/src/players.txt

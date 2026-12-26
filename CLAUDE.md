@@ -1,0 +1,123 @@
+# TFM2 Esports Draft — contexto para o Claude Code
+
+Ideia do autor (2026-12-26): a tela de escolha e banimento (ban/pick) do **Teamfight Manager 2** no estilo das transmissões
+de LoL, com o visual de cada liga, como o `../EsportsScoreboards` faz com a partida. Nome da pasta provisório.
+
+**Estado (2026-12-26, v0.4.0): instalada, animações e correções ainda não vistas no jogo.** Na v0.3.3 a arte já aparecia nos
+cartões depois da troca, mas ficava vazia nos que recebiam a imagem na hora da escolha. O que acontece vai para `%APPDATA%\TFM2EsportsDraft\mod.log` (`recusado` =
+propriedade que o jogo não aceitou; `posicoes` = onde cada nó ficou; `escolha ... sem par` = campeão não identificado).
+View Plus e `bp_board` devem ficar desligados. Repositório (público): https://github.com/brunowl-dev/TFM2EsportsDraft
+Ler o CLAUDE.md do `../EsportsScoreboards` para as regras da API, da letra nítida e do pixel art.
+
+**Modo: vibecoding** (decidido pelo autor em 2026-12-26): o Claude implementa tudo; perguntar só o que for decisão do autor. Ele
+liberou rodar o `install.bat` quando for preciso.
+
+## Pastas
+
+- `mod/tfm2_esports_draft/`: o mod (Rust). `install.bat` compila e instala no jogo (com o jogo fechado).
+- `mod/mod-api-stable/`: SDK copiado da pasta do jogo (fora do git).
+- `src/players.txt` (dentro do mod, fora do git: arte do jogo): peças dos bonecos. Gerar com `python tools/extract_players.py`; sem ele não compila.
+- `original/`: layouts do jogo (fora do git). Gerar com `python tools/extract_layout.py`.
+- `referencias/` (fora do git): `<liga>/` para as transmissões; `palco/cutscene.png` = cena de entrada; `draft/troca.png` = fase de troca.
+
+## Divisão da tela
+
+- As 8 referências têm a mesma estrutura: 5 cartões de 160x250 por lado a partir de y=830, bloco central de 320 px (logos, siglas,
+  quadrados da série), bans em cima dos cartões, nas pontas. Mudam cores, fonte e o símbolo. O nome fica em pé, menos na LCK.
+- `troca.png` é um mod, não uma transmissão: lá a parte de baixo é bem mais alta (40%). Seguimos as transmissões.
+- **Em cima, trocável** por botão: lista de campeões ou palco. Na troca, a tabela do jogo, encolhida para 760 px.
+- O palco termina em y=810: cabe inteiro, em tamanho real, só sem a plateia.
+- Lista: grade em x=10 com o tamanho original, atributos embaixo e habilidades empilhadas à direita.
+
+## Código (`mod/tfm2_esports_draft/src/`)
+
+- **O jogo reescreve** a largura e o fundo dos cartões e a posição dos filtros: corrigir a cada quadro (`hold_slots`, `hold_list`).
+- `board.rs`: cartões nossos atrás dos do jogo (transparentes), bans, placar, lista e animações (entrada, destaque da escolha, vez).
+  Para esconder um nó do jogo, empurra 5000 px para fora.
+- `stage.rs`: palco como filho de `main.background`, para nunca cobrir botões e avisos.
+- `players.rs`: bonecos sentados, montados com as peças do jogo e a aparência de cada jogador no save, em retângulos de cor.
+- `art.rs`: arte dos campeões. **Requisito do autor (2026-12-26)**: o cartão usa a arte que o jogador instalou ou a nativa, nunca uma
+  nossa. Procura a pasta `BanPickIllust` em qualquer mod ligado (`config/game/mods.json`): é a convenção do View Plus.
+  O recorte é centrado no rosto (`FACES`, medido para o pacote do autor e o original); em outro pacote, no meio.
+  `ModData\illust` (imagens soltas do View Plus) não serve: não é pasta de mod.
+- Quem escolheu o quê: o número que o jogo mostra na grade é a ordem da escolha, e os cartões se enchem nessa ordem.
+- **Arte vazia no cartão** (v0.3.3): só acontecia quando o cartão e o destaque criavam a mesma imagem no mesmo quadro. Causa exata não
+  confirmada. Agora a do cartão entra depois (`PLACE`) e o nó do destaque só é escondido, nunca removido.
+- Na troca, o palco sai e só fica a tela de troca (pedido do autor).
+- Na troca, os campeões mudam de cartão. A API não diz quais; reconhecemos pelo tamanho do desenho do jogo, que varia por campeão. Dois
+  do mesmo tamanho no time = desenho do jogo.
+- `layout_c` (interface grande) tem outra grade: o mod não faz nada nela, só avisa no log.
+
+## O que o autor quer
+
+- A grade de campeões continua, em um espaço um pouco menor. Escolhas, banimentos e a tela de troca ficam como na transmissão.
+- Escolher o visual (LCK, LPL...). Ele vai trazer prints de cada transmissão.
+- Não trocar a arte dos campeões que o jogador já usa.
+- Mais fluido e mais bem montado que o mod de referência.
+
+## Mod de referência: BP Broadcast Board (Workshop 3862117443, v0.18.1, `bp_board`)
+
+Visto pelos arquivos e pelos textos dentro da DLL; não há código-fonte nem licença. Só referência: não copiar arte, música nem código.
+
+- DLL nativa em Rust, com os mesmos recursos da API oficial que usamos. Não substitui o layout: move os nós do jogo e cria os dele.
+- 504 artes próprias (84 campeões x 2 lados x 3 formatos), sem opção de usar outras. É por isso que ele troca a arte do jogador.
+  537 MB no disco e uns 1,36 GB se todas ficarem descomprimidas na memória. Os banners têm 1672x941.
+- 17 músicas comerciais. Não usar nada parecido.
+
+## Tela do jogo (`banpick/layout`, 1920x1080, nós a partir de `main`)
+
+- `blue_picks` e `red_picks`: colunas de 300x910 nas laterais, com `pick_slot_N` (estados `wait`, `in_turn`, `done`).
+- `champions`: grade de 1300x570 em x=310, y=110, rolável. `champion_info` embaixo dela.
+- `bottom`: faixa de 100 px com times, banimentos (`<lado>_side.bans.ban_slot_N`) e série.
+- `swap`: tela de troca, 1300x910. `timer_area`, `header`, `phase_indicator`.
+- Três versões com os mesmos nós principais: `layout`, `layout_c`, `layout_d`. Extrair com o método do `extract_layout.py`.
+
+## Duas telas: lista de campeões e palco (pedido do autor, 2026-12-26)
+
+Um botão no draft alterna a parte de cima entre **View Champion List** (a grade normal, para escolher e banir) e **View Stage**: os
+jogadores sentados no palco, como na transmissão, com escolhas e bans embaixo nas duas. Vem da cena de entrada, antes do draft.
+
+Conferido nos arquivos do jogo; **nada testado no jogo**:
+
+- A cena de entrada é uma fase da partida (`StadiumEntrance`). A API só informa a fase, e a lista dela (`ClientSceneKindV1`) não tem
+  uma para o draft, que é reconhecido pelo nó `main.bottom.blue_side.bans`: não dá para voltar a ela
+  no draft. O caminho é **remontar** o palco com as imagens do jogo, sem copiar os arquivos.
+- As camadas estão em `asset/base/sprite/stadium/`, todas de 480x270 (4x = 1920x1080): `sketch` (fundo), `chairs`, `desk` e as luzes
+  (`spotlight`, `light_bars`, `mood_light`...). São 5 cadeiras por lado e um telão no meio. `people_test` é uma plateia de rascunho.
+- Plateia animada: `UI_aseprite/audience_ani` (`idle`, `cheer`...) e `audience_hair`.
+- Bonecos: `UI_aseprite/players`, com `idle`, `gaming`, `mental_sit`, `clap`... Corpo, cabelo e óculos são peças separadas. O jogo pinta
+  as cores com shader, e a API não tem função para isso: cor de cabelo e uniforme é a maior dúvida. No print da
+  cutscene, os monitores cobrem quase todo o corpo: o cabelo importa mais que o uniforme.
+- Ideia: usar o telão para o confronto, o logo da liga ou a arte do último campeão escolhido.
+- Sugestão a confirmar com o autor: voltar sozinho para a lista na vez dele, porque o tempo do draft continua correndo.
+
+## Ideias já levantadas (não testadas)
+
+- **Bans**: o `bp_board` deduz o lado pela ordem dos turnos e erra no draft rápido (print do autor: 4 de um lado e 2 do outro). Usar os
+  `ban_slot_N` do próprio jogo.
+- **Arte**: 1140x696, na horizontal; recortar o meio para o cartão em pé. Carregar só as dos 10 escolhidos.
+
+## Conflitos
+
+- **Ban/Pick View Plus** (3846486638), que o autor usa: substitui `layout`, `blue_pick_slot` e `red_pick_slot`, e mostra as artes.
+  Ele estava ligado junto com o `bp_board` em 2026-12-26: os dois mexem na mesma tela.
+- As artes do autor vêm do Pixel Base Game Illustration (3833392540): `BanPickIllust/<campeão>.png`, 1140x696.
+- Draft Brain, Lane Lock e Drafter's Toolbox também atuam nessa fase: testar junto.
+
+## Dúvidas para o primeiro protótipo
+
+1. A API carrega uma imagem que está na pasta de outro mod (`asset/Pixel_Base_Game_Illustration/BanPickIllust/<campeão>`)?
+2. Causa do travamento do `bp_board`: não medida. Suspeitas: tamanho das artes, trabalho refeito a cada quadro, conflito com o View Plus.
+3. O `scroll_view` corta a arte no cartão, e o cartão continua clicável?
+4. O jogo aceita trocar o `child_type` da coluna para fileira?
+5. Os cliques acompanham os nós movidos (grade e troca)? O `bp_board` tem uma mensagem de erro sobre isso.
+
+## Decisões do autor (2026-12-26)
+
+- Palco sem fotos dos jogadores: só o pixel art que o jogo usa na cena de entrada.
+- Os botões de rota e o "All tiers" que sobram no palco são do Lane Rules (`tfm2_lane_rules`): deixar como estão.
+- Visual e animações iguais ou melhores que os do `bp_board`.
+- Testar com o pacote que ele está fazendo: `../PixelIllustrations` (`pixel_illustrations_complete`, 104 artes).
+
+- Mod separado do Scoreboards, só com o necessário e com a arte que o jogador já usa.
+- Ele desligou o Ban/Pick View Plus e o `bp_board` deixou de aparecer quebrado. Falta decidir se o nosso substitui o View Plus.
