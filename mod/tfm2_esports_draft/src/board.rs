@@ -230,6 +230,16 @@ pub fn move_tools(ctx: &mut StableClient<'_>) {
     }
 }
 
+/// Botão "Advanced Stats" do Drafter's Toolbox: ele o põe onde agora ficam os cartões. Vai para o lado das
+/// ferramentas do técnico; na troca, para cima delas.
+pub fn hold_toolbox(ctx: &mut StableClient<'_>, swap: bool) {
+    let path = "main.drafters_toolkit_adv_button";
+    let (x, y) = if swap { (4.0, 600.0) } else { (480.0, 778.0) };
+    if ctx.ui_node_rect(path).is_some_and(|r| r.0 != x || r.1 != y) {
+        ctx.ui_set_properties(path, &format!("x: {x}px; y: {y}px;"));
+    }
+}
+
 /// As dicas e o aviso de mensagem do técnico: o jogo os põe onde as ferramentas ficavam na tela dele.
 pub fn hold_hints(ctx: &mut StableClient<'_>) {
     for (node, height, width) in [("coach_dialogue_button_tooltip", 30.0, 180.0), ("coach_dialogue_toast", 118.0, 520.0)] {

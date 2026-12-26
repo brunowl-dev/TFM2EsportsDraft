@@ -177,6 +177,7 @@ impl StableExtension for Client {
             board::hold_slots(ctx, slots);
         }
         board::hold_hints(ctx);
+        board::hold_toolbox(ctx, st.swap);
         animate(ctx, st, t, stage, covered);
         st.last = t;
     }
@@ -438,6 +439,9 @@ fn dump(ctx: &StableClient<'_>, st: &State) {
     log_line(&format!("posicoes (cena {:?}):", ctx.client_scene_kind()));
     for n in nodes {
         log_line(&format!("  {n}: visivel={:?} rect={:?}", ctx.ui_visible(&n), ctx.ui_node_rect(&n)));
+    }
+    for name in ctx.ui_child_names("main").iter().filter(|n| n.contains("toolkit")) {
+        log_line(&format!("  toolbox {name}: {:?}", ctx.ui_node_rect(&format!("main.{name}"))));
     }
     for side in SIDES {
         for table in [format!("main.bottom.{side}_side.bans"), format!("main.swap.{side}_table")] {

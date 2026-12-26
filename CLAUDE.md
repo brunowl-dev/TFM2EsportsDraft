@@ -3,7 +3,7 @@
 Ideia do autor (2026-12-26): a tela de escolha e banimento (ban/pick) do **Teamfight Manager 2** no estilo das transmissões
 de LoL, com o visual de cada liga, como o `../EsportsScoreboards` faz com a partida. Nome da pasta provisório.
 
-**Estado (2026-12-26, v0.4.0): instalada, animações e correções ainda não vistas no jogo.** Na v0.3.3 a arte já aparecia nos
+**Estado (2026-12-26, v0.4.1): instalada, animações e correções ainda não vistas no jogo.** Na v0.3.3 a arte já aparecia nos
 cartões depois da troca, mas ficava vazia nos que recebiam a imagem na hora da escolha. O que acontece vai para `%APPDATA%\TFM2EsportsDraft\mod.log` (`recusado` =
 propriedade que o jogo não aceitou; `posicoes` = onde cada nó ficou; `escolha ... sem par` = campeão não identificado).
 View Plus e `bp_board` devem ficar desligados. Repositório (público): https://github.com/brunowl-dev/TFM2EsportsDraft
@@ -102,6 +102,7 @@ Conferido nos arquivos do jogo; **nada testado no jogo**:
 - **Ban/Pick View Plus** (3846486638), que o autor usa: substitui `layout`, `blue_pick_slot` e `red_pick_slot`, e mostra as artes.
   Ele estava ligado junto com o `bp_board` em 2026-12-26: os dois mexem na mesma tela.
 - As artes do autor vêm do Pixel Base Game Illustration (3833392540): `BanPickIllust/<campeão>.png`, 1140x696.
+- O botão "Advanced Stats" é do Drafter's Toolbox (`main.drafters_toolkit_adv_button`): nós o movemos (`hold_toolbox`).
 - Draft Brain, Lane Lock e Drafter's Toolbox também atuam nessa fase: testar junto.
 
 ## Dúvidas para o primeiro protótipo
