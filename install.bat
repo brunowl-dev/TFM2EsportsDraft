@@ -22,6 +22,9 @@ if not exist "mod\mod-api-stable" (
   xcopy /e /i /q /y "%GAME%\mod-sdk-stable\mod-api-stable" "mod\mod-api-stable" >nul || exit /b 1
 )
 
+rem As medidas saem dos arquivos do jogo instalado: refazer sempre, porque uma atualizacao pode muda-las.
+python tools\unique_sizes.py "%GAME%\bundle.game_data" || exit /b 1
+
 pushd mod\tfm2_esports_draft
 cargo test --quiet || (popd & exit /b 1)
 cargo build --release || (popd & exit /b 1)
@@ -31,4 +34,6 @@ set DEST=%GAME%\mods\tfm2_esports_draft
 if not exist "%DEST%" mkdir "%DEST%"
 copy /y "mod\tfm2_esports_draft\target\release\tfm2_esports_draft.dll" "%DEST%\" >nul || exit /b 1
 copy /y "mod\tfm2_esports_draft\mod.mod_info" "%DEST%\" >nul || exit /b 1
+copy /y "mod\tfm2_esports_draft\mod.override_info" "%DEST%\" >nul || exit /b 1
+xcopy /i /q /y "mod\tfm2_esports_draft\champions" "%DEST%\champions" >nul || exit /b 1
 echo Instalado em "%DEST%".

@@ -584,8 +584,9 @@ fn badge_slot(text: &str) -> Option<usize> {
     text.trim().parse::<usize>().ok()?.checked_sub(1)
 }
 
+/// Folga pequena: `tools/unique_sizes.py` separa os campeões por 0,15 px na tela.
 fn same_size(a: (f32, f32), b: (f32, f32)) -> bool {
-    (a.0 - b.0).abs() < 0.5 && (a.1 - b.1).abs() < 0.5
+    (a.0 - b.0).abs() < 0.05 && (a.1 - b.1).abs() < 0.05
 }
 
 /// None se dois campeões do time têm o mesmo tamanho.
@@ -664,6 +665,7 @@ mod tests {
         assert_eq!(champ_by_size(&sizes, (129.0, 153.0)).as_deref(), Some("a"));
         assert_eq!(champ_by_size(&sizes, (93.0, 147.0)), None);
         assert_eq!(champ_by_size(&sizes, (50.0, 50.0)), None);
+        assert!(!same_size((87.0, 153.0), (87.15, 153.0)));
     }
 
     #[test]

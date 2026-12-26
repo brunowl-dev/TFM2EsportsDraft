@@ -3,10 +3,8 @@
 Ideia do autor (2026-12-26): a tela de escolha e banimento (ban/pick) do **Teamfight Manager 2** no estilo das transmissões
 de LoL, com o visual de cada liga, como o `../EsportsScoreboards` faz com a partida. Nome da pasta provisório.
 
-**Estado (2026-12-26, v0.5.5): funcionando no jogo, menos dois do mesmo tamanho na troca.** A animação dos bans e o destaque acima do escurecimento funcionam (vídeo da
-v0.4.9). O destaque junto com a cartinha e
-a troca sem as caixas do Toolbox também (vídeo da v0.5.1). Falta
-confirmar a v0.5.5: dois do mesmo tamanho identificados pelo nome, com o mouse no cartão. O que acontece vai para
+**Estado (2026-12-26, v0.6.0):** bans, escolhas, destaque junto com a cartinha e troca funcionam no jogo (vídeos até a v0.5.5). Falta
+confirmar: os tamanhos únicos (ver "Tamanhos únicos"). O que acontece vai para
 `%APPDATA%\TFM2EsportsDraft\mod.log` (`recusado` = propriedade que o jogo não aceitou; `posicoes` = onde cada nó ficou; `troca ... None` =
 campeão não identificado; `desenho` = tamanho e posição do desenho).
 View Plus e `bp_board` devem ficar desligados. Repositório (público): https://github.com/brunowl-dev/TFM2EsportsDraft
@@ -60,6 +58,11 @@ liberou rodar o `install.bat` quando for preciso.
   o desenho do jogo, porque chutar mostraria a arte errada. Única fonte do nome: o painel do jogo que abre com o mouse no cartão
   (`main.champion_info_tooltip.header.name`, `read_hover`). Já descartados: textos do cartão, registros da partida (sem as escolhas),
   tamanho da folha (`auto` não mede), lista de desenho (a API só escreve).
+- **Tamanhos únicos** (ideia do autor): 40 campeões repetiam o tamanho. `tools/unique_sizes.py` (roda no `install.bat`) aumenta a medida
+  do primeiro quadro parado em centésimos de pixel, e o mod a substitui por `mod.override_info` (`champions/*#anim`, fora do git). A
+  imagem não muda. Ficam de fora `clockmaker`, `octopus_general`, `ogre` e `shield_bearer`, maiores que o cartão: esses, pelo nome ou por
+  eliminação. As medidas são de uma versão do jogo: por isso o mod só aceita a 0.8.0; ao atualizar, rodar o `install.bat` e subir o limite
+  no `mod.mod_info`. Outro mod que troque a arte desses campeões entra em conflito.
 - O Toolbox tapa o desenho do jogo com uma caixa (`cover`): `hold_guess` a tira de cima da nossa arte.
 - **Seleção na troca:** lida em `main.swap.<lado>_table.swap_slot_N.selected` (visível = selecionado).
 - `layout_c` (interface grande) tem outra grade: o mod não faz nada nela, só avisa no log.
