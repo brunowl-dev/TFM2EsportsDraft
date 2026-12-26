@@ -212,17 +212,20 @@ impl StableExtension for Client {
             stage::show(ctx, stage);
             board::place_list(ctx, stage);
         }
-        // Procurar no save custa: só em três momentos, porque a cópia dele às vezes chega atrasada.
-        if st.wins.is_none() && [1.0, 4.0, 10.0].get(st.wins_tries).is_some_and(|&at| t >= at) {
+        // Logo ao abrir, para o amarelo do jogo não aparecer. Procurar no save custa: só em três momentos, porque a cópia
+        // dele às vezes chega atrasada.
+        let need = board::need_wins(ctx);
+        if need > 0 && st.wins.is_none() && [0.0, 4.0, 10.0].get(st.wins_tries).is_some_and(|&at| t >= at) {
             st.wins_tries += 1;
             let start = Instant::now();
             let names = SIDES.map(|side| ctx.ui_text(&format!("main.bottom.{side}_side.name")).unwrap_or_default());
             let teams = stage::teams(ctx, &names);
             if let [Some(a), Some(b)] = teams {
-                st.wins = series::wins(ctx, [a, b], board::need_wins(ctx));
+                st.wins = series::wins(ctx, [a, b], need);
             }
             log_line(&format!("serie: times {teams:?} vitorias {:?} em {} ms", st.wins, start.elapsed().as_millis()));
         }
+        board::hold_sets(ctx, st.wins);
         let covered = OVERLAYS.iter().any(|n| ctx.ui_visible(n) == Some(true));
         let shown = (!covered && ctx.ui_visible(COACH) != Some(true)).then_some(stage);
         if st.buttons != Some(shown) {
@@ -448,7 +451,6 @@ impl Client {
     fn refresh(&self, ctx: &mut StableClient<'_>, st: &mut State, stage: bool) {
         board::place_list(ctx, stage);
         board::fit_bans(ctx, st.intro_done);
-        board::hold_sets(ctx, st.wins);
         let step = if st.swap { "swap".into() } else { ctx.ui_text("main.header.step").unwrap_or_default() };
         if step != st.step {
             log_line(&format!("fase: {step:?}"));
