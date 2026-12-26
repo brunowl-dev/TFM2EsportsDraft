@@ -6,7 +6,7 @@
 use mod_api_stable::StableClient;
 
 use crate::theme::{self, font, mix};
-use crate::{art, log_line, set, stage, MOD_ID, SIDES};
+use crate::{art, lang, log_line, set, stage, MOD_ID, SIDES};
 
 /// Topo dos cartões: como nas transmissões, e 20 px abaixo do fim do palco.
 const TOP: f32 = 830.0;
@@ -148,9 +148,20 @@ fn vertical_name(name: &str) -> Option<(u32, Vec<f32>)> {
 fn card_source(s: usize, i: usize) -> String {
     let (th, side, color) = (theme::current(), SIDES[s], color(s));
     let full = "width: 100%; height: 100%;";
-    // 0 na ponta da tela, 1 ao lado do placar.
-    let inner = if s == 0 { i } else { 4 - i } as f32 / 4.0;
-    let [top, bottom] = th.card[s].map(|c| mix(c, th.panel[1], th.fade * inner));
+    let [top, bottom] = th.card[s];
+    // Uma imagem de 800 px atravessa os cinco cartões, e cada um mostra o seu pedaço.
+    let across = |id: &str, file: &str, color: &str| {
+        format!(r##"#{id}:image {{ {full} source: "asset/{MOD_ID}/ui/{file}"; rect: {{ x: {:.6}; y: 0.000000; w: 0.200000; h: 1.000000; }} color: {color}; ignore_event: true; }} "##, i as f32 / 5.0)
+    };
+    // Os cartões perto do centro chegam à cor do placar.
+    let mut wash = if th.id == "lec" { across("fog", "fog", "#ffffff28") } else { String::new() };
+    if th.fade > 0.0 {
+        wash += &across("fade", &format!("fade_{side}"), &format!("{}{}", th.panel[1], hex(th.fade)));
+    }
+    // Embaixo do cartão, no CBLOL, a mesma linha das divisórias.
+    if th.id == "cblol" {
+        wash += &format!("#base:color {{ y: 249px; width: 100%; height: 1px; color: {}; ignore_event: true; }} ", th.sep[s]);
+    }
     let stripes = if th.stripes {
         format!(r##"#stripes:image {{ {full} source: "asset/{MOD_ID}/ui/stripes"; color: {color}12; ignore_event: true; }}"##)
     } else {
@@ -170,13 +181,13 @@ fn card_source(s: usize, i: usize) -> String {
         (
             format!(r##"#champ:label {{ @"asset/base/style/main#label"; {} {at} y: 190px; width: 112px; height: 22px; color: #ffffffc0; align_y: Center; text: ""; ignore_event: true; }}
   #name:label {{ @"asset/base/style/main#bold_label"; {} x: 4px; y: 160px; width: 152px; height: 30px; size: 18; color: #ffffffff; align_x: Center; align_y: Center; text: ""; ignore_event: true; }}
-  #letters:empty {{ x: {}px; {full} ignore_event: true; {letters} }}"##, th.small(14), font(th.font), [6, 153 - th.size * 115 / 100][s]),
+  #letters:empty {{ x: {}px; {full} ignore_event: true; {letters} }}"##, lang::small(14), font(th.font), [6, 153 - th.size * 115 / 100][s]),
             String::new(),
         )
     } else {
         (
             format!(r##"#champ:label {{ @"asset/base/style/main#label"; {} x: 4px; y: 160px; width: 152px; height: 22px; color: #ffffffc0; align_x: Center; align_y: Center; text: ""; ignore_event: true; }}
-  #name:label {{ @"asset/base/style/main#bold_label"; {} x: 4px; y: 180px; width: 152px; height: 30px; size: {}; color: #ffffffff; align_x: Center; align_y: Center; text: ""; ignore_event: true; }}"##, th.small(14), font(th.font), th.size),
+  #name:label {{ @"asset/base/style/main#bold_label"; {} x: 4px; y: 180px; width: 152px; height: 30px; size: {}; color: #ffffffff; align_x: Center; align_y: Center; text: ""; ignore_event: true; }}"##, lang::small(14), font(th.font), th.size),
             format!("#rule:color {{ x: 64px; y: 212px; width: 32px; height: 2px; color: {color}ff; ignore_event: true; }}"),
         )
     };
@@ -185,6 +196,7 @@ fn card_source(s: usize, i: usize) -> String {
   x: {x}px; y: {CARD_H}px; width: {CARD_W}px; height: {CARD_H}px; ignore_event: true;
   #bg:color {{ {full} color: {bottom}ff; ignore_event: true; }}
   {back}
+  {wash}
   {stripes}
   {fill}
   #glow:color {{ {full} color: {color}00; ignore_event: true; }}
@@ -209,7 +221,7 @@ fn card_source(s: usize, i: usize) -> String {
     #glow:color {{ {full} color: #ffffff00; ignore_event: true; }}
     #frame:color {{ {full} color: {GOLD}; stroke: 4; back_color: #00000000; ignore_event: true; }}
     #tag:color {{ x: 50px; y: 0px; width: 60px; height: 24px; color: {GOLD}; ignore_event: true; }}
-    #text:label {{ @"asset/base/style/main#bold_label"; {name_font} x: 50px; y: 0px; width: 60px; height: 24px; color: #14161fff; align_x: Center; align_y: Center; text: "SWAP"; ignore_event: true; }}
+    #text:label {{ @"asset/base/style/main#bold_label"; {name_font} x: 50px; y: 0px; width: 60px; height: 24px; color: #14161fff; align_x: Center; align_y: Center; text: "{swap}"; ignore_event: true; }}
   }}
 }} "##,
         x = card_x(s, i),
@@ -217,11 +229,17 @@ fn card_source(s: usize, i: usize) -> String {
         iy = icon_at(s).1,
         back = gradient("back", full, &format!("{top}ff"), &format!("{bottom}ff")),
         fill = gradient("fill", &format!("{full} visible: false;"), &format!("{color}10"), &format!("{color}c0")),
-        shade = gradient("shade", "y: 90px; width: 100%; height: 160px;", "#00000000", "#000000f0"),
+        // Com o nome em pé, escurece também o lado dele: sobre uma arte clara, sumia.
+        shade = if th.vertical {
+            format!(r##"#shade:image {{ {full} source: "asset/{MOD_ID}/ui/shade_{side}"; color: #ffffffff; ignore_event: true; }}"##)
+        } else {
+            gradient("shade", "y: 90px; width: 100%; height: 160px;", "#00000000", "#000000d8")
+        },
         lane = LANES[i],
-        name_font = th.small(14),
-        // Divisória do lado de dentro, como nas transmissões.
-        edge = format!("x: {}px; y: 10px; height: 230px;", if s == 0 { 159 } else { 0 }),
+        name_font = lang::small(14),
+        swap = lang::say("SWAP"),
+        // Divisória do lado de dentro, como nas transmissões: inteira nas de nome em pé.
+        edge = format!("x: {}px; {}", if s == 0 { 159 } else { 0 }, if th.vertical { "y: 0px; height: 250px;" } else { "y: 10px; height: 230px;" }),
         sep = th.sep[s],
         turn_frame = frame("turn"),
         lock_frame = frame("lock"),
@@ -269,8 +287,8 @@ fn board_source() -> String {
     src += &format!(
         r##"#rule:color {{ x: 830px; y: 204px; width: 260px; height: 1px; color: #ffffff30; ignore_event: true; }}
 #clock:label {{ @"asset/base/style/main#bold_label"; {title} x: 926px; y: 136px; width: 68px; height: 44px; size: 32; color: {GOLD}; align_x: Center; align_y: Center; text: ""; visible: false; ignore_event: true; }}
-#step:label {{ @"asset/base/style/main#bold_label"; {title} x: 840px; y: 208px; width: 240px; height: 30px; size: {}; color: {TEXT}; align_x: Center; align_y: Center; text: ""; ignore_event: true; }} }}"##,
-        th.px(20, 16),
+#step:label {{ @"asset/base/style/main#bold_label"; {step} x: 840px; y: 208px; width: 240px; height: 30px; color: {TEXT}; align_x: Center; align_y: Center; text: ""; ignore_event: true; }} }}"##,
+        step = lang::font(th.title, 20, 16),
         title = font(th.title),
     );
     src
@@ -418,13 +436,12 @@ pub fn hold_buttons(ctx: &mut StableClient<'_>, swap: bool) {
 /// arte (`art`), o desenho dele sai da frente. A etiqueta já diz o campeão: o nosso nome dá lugar a ela.
 pub fn hold_guess(ctx: &mut StableClient<'_>, s: usize, i: usize, slot: &str, art: bool, swap: bool) {
     let root = format!("{slot}.{GUESS}");
-    let exists = ctx.ui_exists(&root);
-    let labelled = guess_shown(ctx, slot);
     // Nas escolhas a etiqueta diz a rota; só na troca ela repete o nome do campeão.
     if swap {
+        let labelled = guess_shown(ctx, slot);
         ctx.ui_set_visible(&format!("{}.champ", card(s, i)), !labelled);
     }
-    if !exists {
+    if !ctx.ui_exists(&root) {
         return;
     }
     ctx.ui_set_properties(&format!("{root}.pill"), "x: 6px; width: 148px;");
@@ -1040,8 +1057,8 @@ fn raise(source: &str) -> String {
 }
 
 fn splash_source(show: &Show, champ: &str, player: &str) -> String {
-    let (s, ban) = (show.side, show.card.is_none());
-    let (accent, player) = if ban { (BAN, BANNED) } else { (accent(s), player) };
+    let (th, s, ban) = (theme::current(), show.side, show.card.is_none());
+    let (accent, player) = if ban { (BAN, lang::say(BANNED)) } else { (accent(s), player) };
     // No ban, a cópia cinza cobre a colorida conforme a linha passa.
     let grey = art_source("grey", CARD_W, &show.art).replace("ignore_event", "shader: { name: \"asset/base/shader/greyscale\"; } ignore_event");
     let cut = if ban {
@@ -1074,8 +1091,8 @@ fn splash_source(show: &Show, champ: &str, player: &str) -> String {
   #text:empty {{
     width: {ROW_W}px; height: {CARD_H}px; visible: false; ignore_event: true;
     {shades}
-    #player:label {{ @"asset/base/style/main#bold_label"; {title} y: 78px; width: 400px; height: 26px; size: {player_size}; color: #ffffff00; align_x: {align}; align_y: Center; text: "{player}"; ignore_event: true; }}
-    #champ:label {{ @"asset/base/style/main#bold_label"; {title} y: 104px; width: 400px; height: 56px; size: {champ_size}; color: #ffffff00; align_x: {align}; align_y: Center; text: "{champ}"; ignore_event: true; }}
+    #player:label {{ @"asset/base/style/main#bold_label"; {player_font} y: 78px; width: 400px; height: 26px; color: #ffffff00; align_x: {align}; align_y: Center; text: "{player}"; ignore_event: true; }}
+    #champ:label {{ @"asset/base/style/main#bold_label"; {champ_font} y: 104px; width: 400px; height: 56px; color: #ffffff00; align_x: {align}; align_y: Center; text: "{champ}"; ignore_event: true; }}
     #rule:color {{ y: 166px; width: 0px; height: 3px; color: {accent}ff; ignore_event: true; }}
     {mark}
   }}
@@ -1083,10 +1100,10 @@ fn splash_source(show: &Show, champ: &str, player: &str) -> String {
   #frame:color {{ width: 100%; height: 100%; color: #ffffff00; stroke: 2; back_color: #00000000; ignore_event: true; }}
 }}"##,
         id = show.id(),
-        title = font(theme::current().title),
-        player_size = theme::current().px(18, 16),
+        // O nome do jogador não é traduzido.
+        player_font = if ban { lang::font(th.title, 18, 16) } else { format!("{} size: {};", font(th.title), th.px(18, 16)) },
         // 16 letras em 400 px.
-        champ_size = theme::current().px(50, 24),
+        champ_font = lang::font(th.title, 50, 24),
         tint = format!("{}ff", theme::current().card[s][1]),
         pic = art_source("pic", CARD_W, &show.art),
         accent = &accent[..7],
@@ -1207,8 +1224,8 @@ mod tests {
         let ban = Show { card: None, ..pick.clone() };
         let splash = |show| splash_source(show, "Panda \"x\"", "T1 Faker");
         let mut all = Vec::new();
-        for (t, pixel) in (0..theme::THEMES.len()).flat_map(|t| [(t, false), (t, true)]) {
-            theme::choose(t, pixel);
+        for (t, pixel, local) in (0..theme::THEMES.len()).flat_map(|t| [(t, false, false), (t, true, false), (t, false, true), (t, true, true)]) {
+            theme::choose(t, pixel, local);
             // Todo nome em pé cabe no cartão, do primeiro ao último.
             for name in ["Faker", "WWWWWWWWWWWWWWWW"] {
                 let tops = vertical_name(name);
@@ -1219,7 +1236,7 @@ mod tests {
             println!("@@@ {} {:?}", theme::current().id, vertical_name("GUMAYUSI"));
             all.extend([board_source(), panel_source(), face_source("b_x", 4.0, "asset/a/b"), splash(&pick), splash(&ban), raise(&splash(&ban))]);
             // Para a prévia fora do jogo: `cargo test -- --nocapture`.
-            println!("@@ {}{}\n{}", theme::current().id, if pixel { "+8bit" } else { "" }, board_source() + "\n" + &panel_source());
+            println!("@@ {}{}{}\n{}", theme::current().id, if pixel { "+8bit" } else { "" }, if local { "+local" } else { "" }, board_source() + "\n" + &panel_source());
         }
         for src in all {
             let mut depth = 0;

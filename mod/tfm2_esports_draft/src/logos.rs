@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use mod_api_stable::{RecordKindV1, StableClient};
+use mod_api_stable::{ClientSceneKindV1, RecordKindV1, StableClient};
 
 use crate::{data_dir, log_line};
 
@@ -55,6 +55,10 @@ pub fn watch(ctx: &StableClient<'_>) {
         return;
     }
     loaded.checked = Some(Instant::now());
+    // Olhar os saves no disco leva 1 ms, e durante a partida não há outro para abrir.
+    if loaded.from.is_some() && ctx.client_scene_kind() == Some(ClientSceneKindV1::Match) {
+        return;
+    }
     let team = ctx.player_team_id().and_then(|id| ctx.team_name(id));
     // Cada save tem a sua database: outro arquivo, outros logos.
     let path = source(team.as_deref());

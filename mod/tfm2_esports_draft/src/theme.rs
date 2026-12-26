@@ -33,6 +33,8 @@ pub struct Theme {
     pub line: Option<&'static str>,
     pub ban: [&'static str; 2],
     pub stripes: bool,
+    /// Idioma da liga (`ko`, `zh-hans`, `pt-BR`), se o jogador o ligou; vazio = inglês, e os campeões no do jogo: ver `lang`.
+    pub lang: &'static str,
 }
 
 impl Theme {
@@ -156,6 +158,7 @@ fn parse(line: &'static str) -> Option<Theme> {
         line: if c[18] == "side" { None } else { Some(rgb(18)?) },
         ban: [rgb(19)?, rgb(20)?],
         stripes: c[21] == "1",
+        lang: "",
     })
 }
 
@@ -192,12 +195,15 @@ pub fn load(teams: impl Fn([Rgb; 2]) -> Option<[Rgb; 2]>) {
         if value(&config, "pixel") == "1" {
             theme = theme.pixelated();
         }
+        if value(&config, "local") == "1" {
+            theme.lang = crate::lang::of(theme.id);
+        }
         if let Some(colors) = teams(theme.color.map(rgb)) {
             theme = theme.dyed(colors);
         }
         *now = Some(Box::leak(Box::new(theme)));
     }
-    crate::log_line(&format!("visual: {} ({}) times {:?}", current().id, current().font, current().team));
+    crate::log_line(&format!("visual: {} ({}) idioma {:?} times {:?}", current().id, current().font, current().lang, current().team));
 }
 
 /// Fonte do mod, para depois de um estilo do jogo.
@@ -227,9 +233,10 @@ pub fn mix(a: &str, b: &str, k: f32) -> String {
 
 /// Para os testes passarem por todos.
 #[cfg(test)]
-pub fn choose(i: usize, pixel: bool) {
+pub fn choose(i: usize, pixel: bool, local: bool) {
     let theme = THEMES[i];
-    *CURRENT.write().unwrap() = Some(Box::leak(Box::new(if pixel { theme.pixelated() } else { theme })));
+    let lang = if local { crate::lang::of(theme.id) } else { "" };
+    *CURRENT.write().unwrap() = Some(Box::leak(Box::new(Theme { lang, ..if pixel { theme.pixelated() } else { theme } })));
 }
 
 #[cfg(test)]

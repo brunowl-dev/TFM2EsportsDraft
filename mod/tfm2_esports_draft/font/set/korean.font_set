@@ -1,0 +1,70 @@
+{
+ "en": [
+  "asset/base/font/NotoSansKR/NotoSansKR-Bold",
+  "asset/base/font/NotoSans/NotoSans-SemiBold"
+ ],
+ "haw": [
+  "asset/base/font/NotoSansKR/NotoSansKR-Bold",
+  "asset/base/font/NotoSans/NotoSans-SemiBold"
+ ],
+ "ko": [
+  "asset/base/font/NotoSansKR/NotoSansKR-Bold",
+  "asset/base/font/NotoSansKR/NotoSansKR-SemiBold"
+ ],
+ "ja": [
+  "asset/base/font/NotoSansKR/NotoSansKR-Bold",
+  "asset/base/font/NotoSansJP/NotoSansJP-SemiBold"
+ ],
+ "zh-hans": [
+  "asset/base/font/NotoSansKR/NotoSansKR-Bold",
+  "asset/base/font/NotoSansSC/NotoSansSC-SemiBold"
+ ],
+ "zh-hant": [
+  "asset/base/font/NotoSansKR/NotoSansKR-Bold",
+  "asset/base/font/NotoSansTC/NotoSansTC-SemiBold"
+ ],
+ "de": [
+  "asset/base/font/NotoSansKR/NotoSansKR-Bold",
+  "asset/base/font/NotoSans/NotoSans-SemiBold"
+ ],
+ "vi": [
+  "asset/base/font/NotoSansKR/NotoSansKR-Bold",
+  "asset/base/font/NotoSans/NotoSans-SemiBold"
+ ],
+ "pt-BR": [
+  "asset/base/font/NotoSansKR/NotoSansKR-Bold",
+  "asset/base/font/NotoSans/NotoSans-SemiBold"
+ ],
+ "tr": [
+  "asset/base/font/NotoSansKR/NotoSansKR-Bold",
+  "asset/base/font/NotoSans/NotoSans-SemiBold"
+ ],
+ "nl": [
+  "asset/base/font/NotoSansKR/NotoSansKR-Bold",
+  "asset/base/font/NotoSans/NotoSans-SemiBold"
+ ],
+ "ru": [
+  "asset/base/font/NotoSansKR/NotoSansKR-Bold",
+  "asset/base/font/NotoSans/NotoSans-SemiBold"
+ ],
+ "es-ES": [
+  "asset/base/font/NotoSansKR/NotoSansKR-Bold",
+  "asset/base/font/NotoSans/NotoSans-SemiBold"
+ ],
+ "fr": [
+  "asset/base/font/NotoSansKR/NotoSansKR-Bold",
+  "asset/base/font/NotoSans/NotoSans-SemiBold"
+ ],
+ "it": [
+  "asset/base/font/NotoSansKR/NotoSansKR-Bold",
+  "asset/base/font/NotoSans/NotoSans-SemiBold"
+ ],
+ "pl": [
+  "asset/base/font/NotoSansKR/NotoSansKR-Bold",
+  "asset/base/font/NotoSans/NotoSans-SemiBold"
+ ],
+ "th": [
+  "asset/base/font/NotoSansKR/NotoSansKR-Bold",
+  "asset/base/font/NotoSansThai/NotoSansThai-SemiBold"
+ ]
+}

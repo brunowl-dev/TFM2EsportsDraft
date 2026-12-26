@@ -2,6 +2,7 @@
 //! da tela de resultado do mapa anterior, que aparece até nas exibições. Sem ele (jogo reaberto no meio da série), o save.
 
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use mod_api_stable::{ClientSceneKindV1, RecordKindV1, StableClient};
 
@@ -31,14 +32,12 @@ pub fn watch_result(ctx: &StableClient<'_>) {
     }
 }
 
-/// Vitórias de `teams` (esquerda e direita). `need` = quadrados na tela, um por vitória necessária.
-pub fn wins(ctx: &StableClient<'_>, teams: [usize; 2], need: usize) -> Option<[usize; 2]> {
+/// Vitórias de `teams` (esquerda e direita) pela tela de resultado. `need` = quadrados na tela, um por vitória necessária.
+pub fn from_screen(ctx: &StableClient<'_>, teams: [usize; 2], need: usize) -> Option<[usize; 2]> {
     let result = RESULT.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let seen = result.and_then(|[blue, red]| {
-        let ids = stage::teams(ctx, &[blue.0, red.0]);
-        from_result([(ids[0]?, blue.1), (ids[1]?, red.1)], teams, need)
-    });
-    seen.or_else(|| from_save(ctx, teams))
+    let [blue, red] = result?;
+    let ids = stage::teams(ctx, &[blue.0, red.0]);
+    from_result([(ids[0]?, blue.1), (ids[1]?, red.1)], teams, need)
 }
 
 /// None = placar de outros times, ou de uma série que já acabou.
@@ -57,28 +56,57 @@ fn from_result([blue, red]: [(usize, usize); 2], teams: [usize; 2], need: usize)
 /// Mapa já jogado: time azul, time vermelho e se o azul venceu.
 type Game = (usize, Option<usize>, bool);
 
-/// None = nenhuma série em andamento entre os dois (primeiro mapa), ou o save ainda não chegou.
-fn from_save(ctx: &StableClient<'_>, teams: [usize; 2]) -> Option<[usize; 2]> {
-    for kind in [RecordKindV1::MatchNormal, RecordKindV1::MatchPractice] {
-        for id in ctx.record_ids(kind).into_iter().rev() {
-            let replays = ids(&ctx.record_get_json(kind, id, "replays").unwrap_or_default());
-            if replays.is_empty() {
-                continue;
-            }
-            let Some(need) = ctx.record_get_i64(kind, id, "need_win") else { continue };
-            let games: Option<Vec<Game>> = replays.into_iter().map(|r| {
-                let team = |side: &str| ctx.record_get_i64(RecordKindV1::MatchReplay, r, side).map(|t| t as usize);
-                let blue = team("blue_team_id").filter(|t| teams.contains(t))?;
-                let won = ctx.record_get_json(RecordKindV1::MatchReplay, r, "blue_team_win")?;
-                Some((blue, team("red_team_id"), won.trim() == "true"))
-            }).collect();
-            if let Some(wins) = games.and_then(|g| tally(need as usize, teams, &g)) {
-                log_line(&format!("serie: {kind:?} {id}, vitorias {wins:?} de {need}"));
-                return Some(wins);
-            }
-        }
+/// Quanto a busca no save pode gastar em cada quadro.
+const SLICE: Duration = Duration::from_millis(1);
+
+/// Busca no save, um pouco por quadro: a API só atende dentro do quadro, então não dá para usar outra thread.
+pub struct Search {
+    teams: [usize; 2],
+    /// Partidas a olhar, de trás para a frente.
+    left: Vec<(RecordKindV1, usize)>,
+    total: usize,
+    listed: Duration,
+    spent: Duration,
+}
+
+impl Search {
+    pub fn new(ctx: &StableClient<'_>, teams: [usize; 2]) -> Self {
+        let start = Instant::now();
+        // O fim da lista sai primeiro: as partidas do save, das mais novas para as mais antigas, e depois os treinos.
+        let left: Vec<_> = [RecordKindV1::MatchPractice, RecordKindV1::MatchNormal].into_iter().flat_map(|kind| ctx.record_ids(kind).into_iter().map(move |id| (kind, id))).collect();
+        Search { teams, total: left.len(), left, listed: start.elapsed(), spent: Duration::ZERO }
     }
-    None
+
+    /// None = ainda procurando. Some(None) = nenhuma série em andamento entre os dois (primeiro mapa), ou o save ainda não chegou.
+    pub fn step(&mut self, ctx: &StableClient<'_>) -> Option<Option<[usize; 2]>> {
+        let start = Instant::now();
+        let mut found = None;
+        while found.is_none() && start.elapsed() < SLICE {
+            let Some((kind, id)) = self.left.pop() else { break };
+            found = series_of(ctx, kind, id, self.teams);
+        }
+        self.spent += start.elapsed();
+        if found.is_none() && !self.left.is_empty() {
+            return None;
+        }
+        log_line(&format!("serie: save {found:?}, {} de {} partidas, listar {:?}, procurar {:?}", self.total - self.left.len(), self.total, self.listed, self.spent));
+        Some(found)
+    }
+}
+
+fn series_of(ctx: &StableClient<'_>, kind: RecordKindV1, id: usize, teams: [usize; 2]) -> Option<[usize; 2]> {
+    let replays = ids(&ctx.record_get_json(kind, id, "replays").unwrap_or_default());
+    if replays.is_empty() {
+        return None;
+    }
+    let need = ctx.record_get_i64(kind, id, "need_win")?;
+    let games: Option<Vec<Game>> = replays.into_iter().map(|r| {
+        let team = |side: &str| ctx.record_get_i64(RecordKindV1::MatchReplay, r, side).map(|t| t as usize);
+        let blue = team("blue_team_id").filter(|t| teams.contains(t))?;
+        let won = ctx.record_get_json(RecordKindV1::MatchReplay, r, "blue_team_win")?;
+        Some((blue, team("red_team_id"), won.trim() == "true"))
+    }).collect();
+    tally(need as usize, teams, &games?)
 }
 
 /// None = série de outros times, ou já decidida.

@@ -1,6 +1,6 @@
 // TFM2 Esports Draft: escolha do visual do pick e ban (pt/en/ko/zh). Código escrito pelo Claude (IA).
 // Compila com o csc do .NET Framework 4 que já vem no Windows (ver build.bat): C# 5, sem $"" nem ?.
-// Grava theme=<id> e pixel=0|1 (fonte 8-bit) em %APPDATA%\TFM2EsportsDraft\config.ini; o mod lê a cada draft novo.
+// Grava theme=<id>, pixel=0|1 (fonte 8-bit) e local=0|1 (idioma da liga) em %APPDATA%\TFM2EsportsDraft\config.ini; o mod lê a cada draft novo.
 
 using System;
 using System.Collections.Generic;
@@ -33,15 +33,17 @@ namespace TFM2DraftPicker
             return "";
         }
 
-        static void Write(string theme, bool pixel)
+        static void Write(string theme, bool pixel, bool local)
         {
             Directory.CreateDirectory(Dir);
-            File.WriteAllText(FilePath, "theme=" + theme + "\r\npixel=" + (pixel ? "1" : "0") + "\r\n", new UTF8Encoding(false));
+            File.WriteAllText(FilePath, "theme=" + theme + "\r\npixel=" + (pixel ? "1" : "0") + "\r\nlocal=" + (local ? "1" : "0") + "\r\n", new UTF8Encoding(false));
         }
 
-        public static string Theme { get { return Read("theme"); } set { Write(value, Pixel); } }
+        public static string Theme { get { return Read("theme"); } set { Write(value, Pixel, Local); } }
         /// Fonte 8-bit por cima de qualquer visual.
-        public static bool Pixel { get { return Read("pixel") == "1"; } set { Write(Theme, value); } }
+        public static bool Pixel { get { return Read("pixel") == "1"; } set { Write(Theme, value, Local); } }
+        /// LCK em coreano, LPL em chinês e CBLOL em português.
+        public static bool Local { get { return Read("local") == "1"; } set { Write(Theme, Pixel, value); } }
     }
 
     /// Um visual, desenhado com as cores e fontes da tabela do mod, nas medidas do board.rs (tela de 1920).
@@ -50,7 +52,7 @@ namespace TFM2DraftPicker
         const float Zoom = 0.4f;
         public readonly Dictionary<string, string> Theme;
         public bool Selected;
-        public static bool Pixel;
+        public static bool Pixel, Local;
         readonly Dictionary<string, FontFamily> fonts;
         readonly Image logo; // null no visual padrão
 
@@ -82,11 +84,6 @@ namespace TFM2DraftPicker
             return Color.FromArgb(alpha, Convert.ToInt32(h.Substring(1, 2), 16), Convert.ToInt32(h.Substring(3, 2), 16), Convert.ToInt32(h.Substring(5, 2), 16));
         }
 
-        static Color Mix(Color a, Color b, float k)
-        {
-            return Color.FromArgb((int)(a.R + (b.R - a.R) * k), (int)(a.G + (b.G - a.G) * k), (int)(a.B + (b.B - a.B) * k));
-        }
-
         static void Fill(Graphics g, Color c, float x, float y, float w, float h)
         {
             using (var b = new SolidBrush(c)) g.FillRectangle(b, x, y, w, h);
@@ -100,8 +97,20 @@ namespace TFM2DraftPicker
 
         void Write(Graphics g, string s, string font, float size, float pixelSize, Color c, float x, float y, float w, float h, StringAlignment align = StringAlignment.Center)
         {
-            FontFamily family = fonts[Pixel ? "press_start" : Theme[font]];
-            if (Pixel) size = pixelSize;
+            Write(g, s, fonts[Pixel ? "press_start" : Theme[font]], Pixel ? pixelSize : size, c, x, y, w, h, align);
+        }
+
+        /// O nome da fase, no idioma da liga se a opção estiver ligada: ver lang.rs.
+        void Phase(Graphics g, Color c, float x, float y, float w, float h)
+        {
+            string id = Local ? Theme["id"] : "";
+            if (id == "lck" || id == "lpl")
+                using (var f = new FontFamily(id == "lck" ? "Malgun Gothic" : "Microsoft YaHei")) Write(g, id == "lck" ? "선택 단계" : "选择阶段", f, 24, c, x, y, w, h, StringAlignment.Center);
+            else Write(g, id == "cblol" ? "FASE DE PICKS" : "PICK PHASE", "title", 24, 16, c, x, y, w, h);
+        }
+
+        static void Write(Graphics g, string s, FontFamily family, float size, Color c, float x, float y, float w, float h, StringAlignment align)
+        {
             FontStyle style = new[] { FontStyle.Regular, FontStyle.Bold }.First(family.IsStyleAvailable);
             using (var f = new Font(family, size, style, GraphicsUnit.Pixel))
             using (var b = new SolidBrush(c))
@@ -112,19 +121,25 @@ namespace TFM2DraftPicker
         /// Pasta das imagens do mod.
         public static string Ui;
 
-        /// O fundo do placar de cada transmissão, como em theme.rs (BACKDROPS), com a vez do vermelho.
-        void Backdrop(Graphics g, float top)
+        /// Uma imagem do mod, na cor `c`. As de duas cores já vêm pintadas: branco.
+        static void Tinted(Graphics g, string name, Color c, Rectangle to)
         {
-            string id = Theme["id"], name = id == "cblol" || id == "lcs" ? "glow_edge_red" : id == "lec" ? "glow_corner_red" : id == "lcp" ? "dust" : id == "msi" ? "cracks" : null;
-            if (name == null || !File.Exists(Path.Combine(Ui, name + ".png"))) return;
-            Color c = name.StartsWith("glow") ? C("red") : Color.White;
-            var tint = new ColorMatrix { Matrix00 = c.R / 255f, Matrix11 = c.G / 255f, Matrix22 = c.B / 255f };
+            if (!File.Exists(Path.Combine(Ui, name + ".png"))) return;
+            var tint = new ColorMatrix { Matrix00 = c.R / 255f, Matrix11 = c.G / 255f, Matrix22 = c.B / 255f, Matrix33 = c.A / 255f };
             using (Image image = PickerForm.ReadImage(Path.Combine(Ui, name + ".png")))
             using (var a = new ImageAttributes())
             {
                 a.SetColorMatrix(tint);
-                g.DrawImage(image, new Rectangle(800, (int)top, 320, 250), 0, 0, image.Width, image.Height, GraphicsUnit.Pixel, a);
+                a.SetWrapMode(WrapMode.TileFlipXY); // sem isto, as bordas esticadas somem
+                g.DrawImage(image, to, 0, 0, image.Width, image.Height, GraphicsUnit.Pixel, a);
             }
+        }
+
+        /// O fundo do placar de cada transmissão, como em theme.rs (BACKDROPS), com a vez do vermelho.
+        void Backdrop(Graphics g, float top)
+        {
+            string id = Theme["id"], name = id == "cblol" || id == "lcs" ? "glow_edge_red" : id == "lec" ? "glow_corner_red" : id == "lcp" ? "dust" : id == "msi" ? "cracks" : null;
+            if (name != null) Tinted(g, name, name.StartsWith("glow") ? C("red") : Color.White, new Rectangle(800, (int)top, 320, 250));
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -148,14 +163,20 @@ namespace TFM2DraftPicker
                 Color team = C(color[s]);
                 float strip = 5 * 58 + 4;
                 Fill(g, C("card_" + side[s] + "0", 232), s == 0 ? 0 : 1920 - strip, 0, strip, 61);
+                // Como em card_source (board.rs): névoa na LEC e os cartões do centro na cor do placar.
+                var row = new Rectangle(s == 0 ? 0 : 1120, (int)top, 800, 250);
+                Gradient(g, C("card_" + side[s] + "0"), C("card_" + side[s] + "1"), row.X, row.Y, row.Width, row.Height);
+                if (Theme["id"] == "lec") Tinted(g, "fog", Color.FromArgb(40, Color.White), row);
+                float fade = float.Parse(Theme["fade"], CultureInfo.InvariantCulture);
+                if (fade > 0) Tinted(g, "fade_" + color[s], C("panel1", (int)(255 * Math.Min(1, fade))), row);
+                bool tall = Theme["icon"] == "side";
                 for (int i = 0; i < 5; i++)
                 {
                     float x = i * 160 + (s == 0 ? 0 : 1120), ban = s == 0 ? 4 + 58 * i : 1862 - 58 * i;
-                    float near = (s == 0 ? i : 4 - i) / 4f * float.Parse(Theme["fade"], CultureInfo.InvariantCulture);
-                    Gradient(g, Mix(C("card_" + side[s] + "0"), C("panel1"), near), Mix(C("card_" + side[s] + "1"), C("panel1"), near), x, top, 160.5f, 250);
                     // Exemplo: o vermelho escolhe agora, no terceiro cartão.
                     if (s == 1 && i == 2) Gradient(g, Color.FromArgb(30, team), Color.FromArgb(200, team), x, top, 160, 250);
-                    Fill(g, C("sep_" + side[s]), s == 0 ? x + 158 : x, top + 10, 2, 230);
+                    Fill(g, C("sep_" + side[s]), s == 0 ? x + 158 : x, tall ? top : top + 10, 2, tall ? 250 : 230);
+                    if (Theme["id"] == "cblol") Fill(g, C("sep_" + side[s]), x, top + 248, 160, 2);
                     using (var p = new Pen(Color.FromArgb(110, 255, 255, 255), 5))
                         g.DrawRectangle(p, x + (Theme["icon"] != "side" ? 64 : s == 0 ? 46 : 82), top + (Theme["icon"] == "side" ? 198 : Theme["icon"] == "low" ? 130 : 88) + 4, 32, 32);
                     string name = Theme["upper"] == "1" ? names[s][i].ToUpperInvariant() : names[s][i];
@@ -177,7 +198,7 @@ namespace TFM2DraftPicker
             }
             if (logo != null) g.DrawImage(logo, 928, top + 52, 64, 64);
             Fill(g, Color.FromArgb(50, 255, 255, 255), 830, top + 204, 260, 2);
-            Write(g, "PICK PHASE", "title", 24, 16, C("red"), 820, top + 208, 280, 34);
+            Phase(g, C("red"), 820, top + 208, 280, 34);
             Fill(g, Theme["line"] == "side" ? C("red") : C("line"), 300, top - 6, 1320, 6);
             g.ResetTransform();
 
@@ -272,10 +293,20 @@ namespace TFM2DraftPicker
                 foreach (var c in cards) c.Invalidate();
             };
             top.Controls.Add(pixel);
+            ThemeCard.Local = Config.Local;
+            var local = new CheckBox { AutoSize = true, Location = new Point(706, 13), Text = L("Idioma da liga (LCK, LPL, CBLOL)", "League's language (LCK, LPL, CBLOL)", "리그 언어 (LCK, LPL, CBLOL)", "赛区语言 (LCK, LPL, CBLOL)"), Checked = ThemeCard.Local };
+            local.CheckedChanged += delegate
+            {
+                if (local.Checked == ThemeCard.Local) return;
+                if (Try(() => Config.Local = local.Checked)) ThemeCard.Local = local.Checked;
+                else local.Checked = ThemeCard.Local;
+                foreach (var c in cards) c.Invalidate();
+            };
+            top.Controls.Add(local);
             top.Controls.Add(new Label
             {
                 AutoSize = true,
-                Location = new Point(730, 14),
+                Location = new Point(980, 14),
                 Text = L("Clique em um visual. Ele vale a partir do próximo pick e ban, sem reiniciar o jogo.",
                     "Click a look. It applies from the next ban/pick on, with no need to restart the game.",
                     "디자인을 클릭하세요. 다음 밴픽부터 적용되며 게임을 다시 시작할 필요가 없습니다.",

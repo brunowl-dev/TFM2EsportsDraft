@@ -1,16 +1,18 @@
 //! TFM2 Esports Draft: tela de escolha e banimento no estilo das transmissões de LoL.
 //!
 //! `board` cuida dos cartões e da lista de campeões; `stage`, do palco; `players`, dos bonecos; `art`, das
-//! artes instaladas; `theme`, dos visuais; aqui fica o ciclo da tela. O que acontece vai para %APPDATA%\TFM2EsportsDraft\mod.log.
+//! artes instaladas; `theme`, dos visuais; `lang`, do idioma da liga; aqui fica o ciclo da tela. O que acontece vai para %APPDATA%\TFM2EsportsDraft\mod.log.
 
 mod art;
 mod board;
+mod lang;
 mod logos;
 mod players;
 mod series;
 mod stage;
 mod theme;
 
+use std::fs::File;
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -47,6 +49,10 @@ const MY_TURN: &str = "main.player_turn_highlight";
 static STAGE: AtomicBool = AtomicBool::new(false);
 
 fn init(_host: &StableHost) -> StableMod {
+    let log = data_dir().join("mod.log");
+    if log.metadata().is_ok_and(|m| m.len() > LOG_MAX) {
+        let _ = std::fs::rename(&log, data_dir().join("mod.old.log"));
+    }
     log_line(&format!("==== init: v{}", env!("CARGO_PKG_VERSION")));
     let art = art::find();
     log_line(&format!("artes instaladas: {}", art.len()));
@@ -62,11 +68,20 @@ fn data_dir() -> PathBuf {
     std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default().join("TFM2EsportsDraft")
 }
 
+/// Acima disto, ao abrir o jogo, o log vira `mod.old.log`.
+const LOG_MAX: u64 = 1 << 20;
+
+/// O arquivo fica aberto: abrir a cada linha custava caro ao montar a tela, que escreve dezenas delas.
 fn log_line(msg: &str) {
-    let dir = data_dir();
-    let _ = std::fs::create_dir_all(&dir);
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("mod.log")) {
-        let _ = writeln!(f, "{msg}");
+    static LOG: Mutex<Option<File>> = Mutex::new(None);
+    let mut log = LOG.lock().unwrap_or_else(|e| e.into_inner());
+    if log.is_none() {
+        let dir = data_dir();
+        let _ = std::fs::create_dir_all(&dir);
+        *log = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("mod.log")).ok();
+    }
+    if let Some(f) = log.as_mut() {
+        let _ = f.write_all(format!("{msg}\n").as_bytes());
     }
 }
 
@@ -86,8 +101,36 @@ struct Splash {
     placed: bool,
 }
 
+/// Tempo que o mod gasta em um draft: vai para o log no fim dele.
+#[derive(Default)]
+struct Cost {
+    frames: u32,
+    /// O primeiro quadro, que monta a tela.
+    build: Duration,
+    total: Duration,
+    worst: Duration,
+}
+
+impl Cost {
+    fn add(&mut self, spent: Duration) {
+        if self.frames == 0 {
+            self.build = spent;
+        } else {
+            self.total += spent;
+            self.worst = self.worst.max(spent);
+        }
+        self.frames += 1;
+    }
+
+    fn report(&self) -> String {
+        let mean = self.total / (self.frames - 1).max(1);
+        format!("desempenho: montar {:?}, depois {} quadros, media {mean:?}, pior {:?}", self.build, self.frames - 1, self.worst)
+    }
+}
+
 #[derive(Default)]
 struct State {
+    cost: Cost,
     /// Já avisou no log que esta versão da tela não é suportada.
     unsupported: bool,
     opened: Option<Instant>,
@@ -145,9 +188,12 @@ struct State {
     /// Cartões que mudaram pelo nome e ainda não foram redesenhados.
     redraw: Vec<(usize, usize)>,
     swap_rows: usize,
-    /// Vitórias na série, e quantas vezes já procurou: ver `series::wins`.
+    /// Vitórias na série, e quantas vezes já procurou: ver `series`.
     wins: Option<[usize; 2]>,
     wins_tries: usize,
+    search: Option<series::Search>,
+    /// Campeões da grade: reler os 80 nomes a cada olhada custava mais que a olhada.
+    grid: Vec<String>,
     /// Quantos registros de posição já foram para o log nesta tela.
     dumps: u32,
 }
@@ -159,13 +205,23 @@ struct Client {
 
 impl StableExtension for Client {
     fn post_update(&self, ctx: &mut StableClient<'_>, _dt_micros: u64) {
+        let start = Instant::now();
         logos::watch(ctx);
         series::watch_result(ctx);
+        let mut st = self.st.lock().unwrap_or_else(|e| e.into_inner());
         if !ctx.ui_exists(DRAFT) {
+            if st.cost.frames > 0 {
+                log_line(&std::mem::take(&mut st.cost).report());
+            }
             return;
         }
-        let mut st = self.st.lock().unwrap_or_else(|e| e.into_inner());
-        let st = &mut *st;
+        self.frame(ctx, &mut st);
+        st.cost.add(start.elapsed());
+    }
+}
+
+impl Client {
+    fn frame(&self, ctx: &mut StableClient<'_>, st: &mut State) {
         if !ctx.ui_exists(MARKER) {
             // Largura 0 = primeiro quadro: o jogo ainda não calculou o layout.
             if ctx.ui_node_rect("main.bottom").map_or(true, |r| r.2 <= 0.0) {
@@ -211,19 +267,28 @@ impl StableExtension for Client {
             st.stage = Some(stage);
             stage::show(ctx, stage);
             board::place_list(ctx, stage);
+            // Já neste quadro: os bonecos só são montados quando o palco aparece.
+            st.refreshed = None;
         }
-        // Logo ao abrir, para o amarelo do jogo não aparecer. Procurar no save custa: só em três momentos, porque a cópia
-        // dele às vezes chega atrasada.
-        let need = board::need_wins(ctx);
-        if need > 0 && st.wins.is_none() && [0.0, 4.0, 10.0].get(st.wins_tries).is_some_and(|&at| t >= at) {
+        // Logo ao abrir, para o amarelo do jogo não aparecer. Em três momentos, porque a cópia do save às vezes chega
+        // atrasada. A busca nele é aos poucos: de uma vez, travava o jogo por meio segundo (log da v0.12.4).
+        let retry = st.wins.is_none() && st.search.is_none() && [0.0, 4.0, 10.0].get(st.wins_tries).is_some_and(|&at| t >= at);
+        let need = if retry { board::need_wins(ctx) } else { 0 };
+        if need > 0 {
             st.wins_tries += 1;
-            let start = Instant::now();
             let names = SIDES.map(|side| ctx.ui_text(&format!("main.bottom.{side}_side.name")).unwrap_or_default());
             let teams = stage::teams(ctx, &names);
             if let [Some(a), Some(b)] = teams {
-                st.wins = series::wins(ctx, [a, b], need);
+                st.wins = series::from_screen(ctx, [a, b], need);
+                // Em série de um mapa não há vitória anterior.
+                if st.wins.is_none() && need > 1 {
+                    st.search = Some(series::Search::new(ctx, [a, b]));
+                }
             }
-            log_line(&format!("serie: times {teams:?} vitorias {:?} em {} ms", st.wins, start.elapsed().as_millis()));
+            log_line(&format!("serie: times {teams:?} vitorias {:?}", st.wins));
+        }
+        if let Some(found) = st.search.as_mut().and_then(|s| s.step(ctx)) {
+            (st.wins, st.search) = (found, None);
         }
         board::hold_sets(ctx, st.wins);
         let covered = OVERLAYS.iter().any(|n| ctx.ui_visible(n) == Some(true));
@@ -391,6 +456,11 @@ fn champ_name(ctx: &StableClient<'_>, champ: &str) -> String {
     ctx.ui_text(&format!("{GRID}.{champ}.name")).unwrap_or_default().trim().to_string()
 }
 
+/// O nome que mostramos: no idioma da liga, se for o caso, ou no do jogo.
+fn shown_name(ctx: &StableClient<'_>, champ: &str) -> String {
+    lang::champ(champ).map_or_else(|| champ_name(ctx, champ), String::from)
+}
+
 fn spawn_buttons(ctx: &mut StableClient<'_>) {
     for (node, text, to_stage) in BUTTONS {
         let source = format!(
@@ -450,11 +520,13 @@ fn start_swap(ctx: &mut StableClient<'_>, st: &mut State, t: f32) {
 impl Client {
     fn refresh(&self, ctx: &mut StableClient<'_>, st: &mut State, stage: bool) {
         board::place_list(ctx, stage);
+        // Relidos por `update_bans`: um filtro pode trocar os campeões sem mudar quantos são.
+        st.grid.clear();
         board::fit_bans(ctx, st.intro_done);
         let step = if st.swap { "swap".into() } else { ctx.ui_text("main.header.step").unwrap_or_default() };
         if step != st.step {
             log_line(&format!("fase: {step:?}"));
-            board::set_step(ctx, phase(&step));
+            board::set_step(ctx, lang::say(phase(&step)));
             st.step = step;
         }
         for (s, side) in SIDES.iter().enumerate() {
@@ -481,7 +553,7 @@ impl Client {
                 st.names[s] = names;
             }
         }
-        if !st.filled {
+        if stage && !st.filled {
             st.filled = stage::fill(ctx, &st.names);
         }
         if st.swap && st.swap_rows == 0 {
@@ -528,7 +600,7 @@ impl Client {
                     continue;
                 }
                 log_line(&format!("escolha {side} {i}: {champ}"));
-                let name = champ_name(ctx, &champ);
+                let name = shown_name(ctx, &champ);
                 board::set_pick(ctx, s, i, true, &name);
                 let art = self.art_of(&champ);
                 if let Some(art) = art {
@@ -544,8 +616,10 @@ impl Client {
     }
 
     fn update_bans(&self, ctx: &mut StableClient<'_>, st: &mut State, t: f32) {
-        let mut banned = ctx.ui_child_names(GRID);
-        banned.retain(|champ| ctx.ui_visible(&format!("{GRID}.{champ}.ban")) == Some(true));
+        if ctx.ui_child_count(GRID) != Some(st.grid.len()) {
+            st.grid = ctx.ui_child_names(GRID);
+        }
+        let banned: Vec<String> = st.grid.iter().filter(|champ| ctx.ui_visible(&format!("{GRID}.{champ}.ban")) == Some(true)).cloned().collect();
         let Some(before) = st.bans.replace(banned.clone()) else { return };
         // Mais de um de uma vez = "Finish Ban/Pick Now": não dá para saber de quem é cada um.
         let (Some(champ), Some(s)) = (only_new(&before, &banned), st.active) else { return };
@@ -556,7 +630,7 @@ impl Client {
             board::set_ban_art(ctx, x, art);
         }
         let show = board::Show { side: s, card: None, art: art.to_string() };
-        st.splash[s].push(Splash { show, champ: champ_name(ctx, champ), start: t, open: false, placed: true });
+        st.splash[s].push(Splash { show, champ: shown_name(ctx, champ), start: t, open: false, placed: true });
     }
 
     fn art_of(&self, champ: &str) -> Option<&str> {
@@ -603,7 +677,7 @@ impl Client {
                 }
                 st.redraw.retain(|r| *r != (s, i));
                 log_line(&format!("troca {} {i}: {champ:?} {size:?}", SIDES[s]));
-                let name = champ.as_ref().map(|c| champ_name(ctx, c)).unwrap_or_default();
+                let name = champ.as_ref().map(|c| shown_name(ctx, c)).unwrap_or_default();
                 board::set_pick(ctx, s, i, true, &name);
                 board::set_art(ctx, s, i, &st.slots[s][i], champ.as_ref().and_then(|c| self.art_of(c)));
                 st.champs[s][i] = champ;

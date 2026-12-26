@@ -64,3 +64,39 @@ def crack(x, y):
 
 
 write("cracks", W, H, crack, b"\xc0\x22\x2c")
+
+
+def smooth(t):
+    t = max(0, min(1, t))
+    return t * t * (3 - 2 * t)
+
+
+# Sombra do cartão com o nome em pé: do lado do nome e embaixo. O rosto, no alto e no meio, fica limpo.
+for side, flip in (("blue", False), ("red", True)):
+    def shade(x, y):
+        x = 160 - x if flip else x
+        name = 0.85 * (1 - smooth(x / 66)) * smooth((y - 10) / 120)
+        base = 0.8 * smooth((y - 130) / 120)
+        rim = 0.25 * (1 - smooth(min(x, 160 - x, y) / 22))
+        return 1 - (1 - name) * (1 - base) * (1 - rim)
+    write(f"shade_{side}", 160, 250, shade, b"\0\0\0")
+    # Os cinco cartões, da ponta da tela (0) ao placar (1).
+    write(f"fade_{side}", 800, 2, lambda x, y: smooth(((800 - x if flip else x) / 800 - 0.12) / 0.78))
+
+# Névoa atravessando os cartões (LEC): ruído suave em três tamanhos, esticado na horizontal.
+grid = [[rng.random() for _ in range(64)] for _ in range(64)]
+
+
+def noise(x, y):
+    i, j, u, v = int(x), int(y), smooth(x % 1), smooth(y % 1)
+    at = lambda a, b: grid[(j + b) % 64][(i + a) % 64]
+    return (at(0, 0) * (1 - u) + at(1, 0) * u) * (1 - v) + (at(0, 1) * (1 - u) + at(1, 1) * u) * v
+
+
+def fog(x, y):
+    bend = 30 * noise(x / 130, y / 90 + 9)
+    n = sum(noise(x / (260 / k) + 7 * k, (y + bend) / (130 / k) + 3 * k) / k for k in (1, 2, 4)) / 1.75
+    return smooth((n - 0.42) / 0.4)
+
+
+write("fog", 800, 250, fog)

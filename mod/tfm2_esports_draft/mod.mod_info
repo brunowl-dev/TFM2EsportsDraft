@@ -2,10 +2,10 @@
   "mod_id": "tfm2_esports_draft",
   "name": "Esports Draft",
   "author": "LashBWL",
-  "version": "0.12.4",
+  "version": "0.13.0",
   "mod_type": "native",
   "contains_code": true,
-  "description": "Broadcast-style ban/pick screen. Work in progress. Code by Claude (Anthropic AI).",
+  "description": "Broadcast-style ban/pick screen (neutral, LCK, LPL, LEC, LCS, LCP, CBLOL, MSI, Worlds or your own), using the champion art you already have. Pick a look in TFM2DraftPicker.exe, in the mod folder. Code by Claude (Anthropic AI).",
   "last_updated": "2026-12-26",
   "dependencies": [
     {
