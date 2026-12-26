@@ -32,6 +32,9 @@ const CLOSE: f32 = 0.55;
 pub const SPLASH: f32 = OPEN + HOLD + CLOSE;
 /// Quando a arte do cartão tem de estar pronta, por baixo da que vai se dissolver.
 pub const PLACE: f32 = OPEN + HOLD;
+/// Depois da escolha, o jogo mostra uma cartinha no centro e a leva até o cartão. O destaque abre quando ela
+/// pousa (medido em vídeo).
+pub const LAND: f32 = 1.0;
 /// Brilho do cartão que acabou de receber um campeão.
 pub const LOCK: f32 = 1.2;
 /// Faixas do degradê do cartão da vez.
@@ -235,10 +238,26 @@ pub fn move_tools(ctx: &mut StableClient<'_>) {
 /// Botão "Advanced Stats" do Drafter's Toolbox: ele o põe onde agora ficam os cartões. Vai para o lado das
 /// ferramentas do técnico; na troca, para cima delas.
 pub fn hold_toolbox(ctx: &mut StableClient<'_>, swap: bool) {
-    let path = "main.drafters_toolkit_adv_button";
     let (x, y) = if swap { (4.0, 600.0) } else { (480.0, 778.0) };
-    if ctx.ui_node_rect(path).is_some_and(|r| r.0 != x || r.1 != y) {
-        ctx.ui_set_properties(path, &format!("x: {x}px; y: {y}px;"));
+    for (parent, top) in [("main", 0.0), ("main.bottom", TOP)] {
+        let path = format!("{parent}.drafters_toolkit_adv_button");
+        if ctx.ui_exists(&path) {
+            ctx.ui_set_properties(&path, &format!("x: {x}px; y: {}px;", y - top));
+        }
+    }
+}
+
+/// Palpite do Toolbox no cartão do adversário: a porcentagem sai de cima do nome e, se já mostramos a nossa
+/// arte (`art`), o desenho dele sai da frente.
+pub fn hold_guess(ctx: &mut StableClient<'_>, slot: &str, art: bool) {
+    let root = format!("{slot}.{GUESS}");
+    if !ctx.ui_exists(&root) {
+        return;
+    }
+    ctx.ui_set_properties(&format!("{root}.pill"), "x: 6px; width: 148px;");
+    ctx.ui_set_properties(&format!("{root}.pill.chance"), "x: 110px;");
+    if art {
+        ctx.ui_set_properties(&format!("{root}.face"), &format!("y: {AWAY}px;"));
     }
 }
 
@@ -352,18 +371,15 @@ pub fn icon_size(ctx: &StableClient<'_>, slot: &str) -> Option<(f32, f32)> {
     ctx.ui_node_rect(&format!("{slot}.done.champion.icon")).map(|r| (r.2, r.3)).filter(|r| r.0 > 0.0)
 }
 
-/// Campeão que o Drafter's Toolbox espera neste cartão. Antes de o adversário confirmar a troca, o jogo só
-/// mostra "?", e o Toolbox escreve o palpite por cima.
-pub fn toolbox_guess(ctx: &StableClient<'_>, slot: &str, picks: &[String]) -> Option<String> {
-    let texts: Vec<String> = toolbox_nodes(ctx, slot).iter().filter_map(|n| ctx.ui_text(n)).map(|t| t.trim().to_string()).collect();
-    let mut found = picks.iter().filter(|champ| {
-        let name = ctx.ui_text(&format!("main.champions.contents.{champ}.name")).unwrap_or_default();
-        texts.iter().any(|t| !t.is_empty() && (t == name.trim() || t.contains(&format!("description.{champ}.name"))))
-    });
-    match (found.next(), found.next()) {
-        (Some(champ), None) => Some(champ.clone()),
-        _ => None,
-    }
+/// Nó em que o Drafter's Toolbox desenha o palpite dele no cartão do adversário.
+const GUESS: &str = "drafters_toolkit_read";
+
+/// O palpite do Toolbox: nome escrito e tamanho do desenho. Antes de o adversário confirmar a troca, o jogo só
+/// mostra "?".
+pub fn toolbox_guess(ctx: &StableClient<'_>, slot: &str) -> Option<(String, (f32, f32))> {
+    let root = format!("{slot}.{GUESS}");
+    let size = ctx.ui_node_rect(&format!("{root}.face.icon")).map(|r| (r.2, r.3))?;
+    Some((ctx.ui_text(&format!("{root}.pill.lane")).unwrap_or_default(), size))
 }
 
 /// Tudo que o Toolbox pendurou no cartão do jogo.
@@ -411,23 +427,40 @@ pub fn set_pick(ctx: &mut StableClient<'_>, s: usize, i: usize, done: bool, cham
     ctx.ui_set_text(&format!("{card}.champ"), champ);
 }
 
+/// Nome de nó para uma arte: o do arquivo, só com o que cabe em um caminho.
+fn art_key(art: &str) -> String {
+    let file = art.rsplit('/').next().unwrap_or_default();
+    file.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect()
+}
+
 /// Imagem do cartão. Sem `art`, aparece o campeão desenhado pelo jogo, que fica por cima do nosso.
+///
+/// Uma imagem por campeão, só escondida quando sai: remover um nó com imagem de mod apaga todas as outras da
+/// tela (visto em vídeo). Nunca usar `ui_remove_node` nelas.
 pub fn set_art(ctx: &mut StableClient<'_>, s: usize, i: usize, slot: &str, art: Option<&str>) {
-    let root = format!("{}.art", card(s, i));
-    let node = format!("{root}.pic");
-    if ctx.ui_exists(&node) {
-        ctx.ui_remove_node(&node);
+    let root = art_root(s, i);
+    let wanted = art.map(|a| format!("p_{}", art_key(a)));
+    for name in ctx.ui_child_names(&root) {
+        ctx.ui_set_visible(&format!("{root}.{name}"), wanted.as_ref() == Some(&name));
     }
-    let ok = art.is_some_and(|a| ctx.ui_spawn_source(&root, &art_source("pic", CARD_W, a)));
+    let ok = match (art, &wanted) {
+        (Some(a), Some(id)) => ctx.ui_exists(&format!("{root}.{id}")) || ctx.ui_spawn_source(&root, &art_source(id, CARD_W, a)),
+        _ => false,
+    };
     if art.is_some() {
         log_line(&format!("arte {slot}: {art:?} ok={ok}"));
     }
-    set(ctx, &format!("{slot}.done.champion"), &format!("y: {}px;", if ok { AWAY } else { 6.0 }));
+    show_native(ctx, slot, !ok);
 }
 
-/// Para o log: onde ficou a imagem do cartão.
-pub fn art_node(s: usize, i: usize) -> String {
-    format!("{}.art.pic", card(s, i))
+/// O campeão desenhado pelo jogo.
+pub fn show_native(ctx: &mut StableClient<'_>, slot: &str, visible: bool) {
+    set(ctx, &format!("{slot}.done.champion"), &format!("y: {}px;", if visible { 6.0 } else { AWAY }));
+}
+
+/// Onde ficam as imagens do cartão.
+pub fn art_root(s: usize, i: usize) -> String {
+    format!("{}.art", card(s, i))
 }
 
 pub fn set_name(ctx: &mut StableClient<'_>, s: usize, i: usize, name: &str) {
@@ -497,17 +530,18 @@ pub fn animate_lock(ctx: &mut StableClient<'_>, s: usize, i: usize, t: f32) {
     ctx.ui_set_properties(&format!("{card}.scan"), &format!("y: {}px; color: #ffffff{};", (k * (CARD_H - 3.0)).round(), hex(0.8 * (1.0 - k))));
 }
 
-/// Um nó por cartão. No fim é só escondido.
-fn splash_path(s: usize, i: usize) -> String {
-    format!("main.dr_splash_{}_{i}", SIDES[s])
+/// Um nó por cartão e campeão. No fim é só escondido: ver `set_art`.
+fn splash_id(s: usize, i: usize, art: &str) -> String {
+    format!("dr_splash_{}_{i}_{}", SIDES[s], art_key(art))
+}
+
+fn splash_path(s: usize, i: usize, art: &str) -> String {
+    format!("main.{}", splash_id(s, i, art))
 }
 
 /// Prepara o destaque da escolha; `animate_splash` faz o resto. Só para quem tem arte.
 pub fn start_splash(ctx: &mut StableClient<'_>, s: usize, i: usize, champ: &str, player: &str, art: &str) -> bool {
-    if ctx.ui_exists(&splash_path(s, i)) {
-        ctx.ui_remove_node(&splash_path(s, i));
-    }
-    let ok = ctx.ui_spawn_source("main", &splash_source(s, i, champ, player, art));
+    let ok = ctx.ui_exists(&splash_path(s, i, art)) || ctx.ui_spawn_source("main", &splash_source(s, i, champ, player, art));
     log_line(&format!("destaque {champ:?}: {ok}"));
     ok
 }
@@ -524,7 +558,7 @@ fn splash_source(s: usize, i: usize, champ: &str, player: &str, art: &str) -> St
         .map(|(b, (_, _, a))| format!("#w{b}:color {{ width: 0px; height: 100%; color: #ffffff{a}; ignore_event: true; }} "))
         .collect();
     format!(
-        r##"dr_splash_{side}_{i}:empty {{
+        r##"{id}:empty {{
   y: {TOP}px; width: {ROW_W}px; height: {CARD_H}px; visible: false; ignore_event: true;
   #bg:color {{ width: 100%; height: 100%; color: {tint}; ignore_event: true; }}
   #{pic}
@@ -539,16 +573,12 @@ fn splash_source(s: usize, i: usize, champ: &str, player: &str, art: &str) -> St
   #flash:color {{ width: 100%; height: 100%; color: #ffffff00; ignore_event: true; }}
   #frame:color {{ width: 100%; height: 100%; color: #ffffff00; stroke: 2; back_color: #00000000; ignore_event: true; }}
 }}"##,
-        side = SIDES[s],
+        id = splash_id(s, i, art),
         tint = TINTS[s],
         pic = art_source("pic", CARD_W, art),
         champ = quoted(champ),
         player = quoted(player),
     )
-}
-
-pub fn end_splash(ctx: &mut StableClient<'_>, s: usize, i: usize) {
-    show_splash(ctx, s, i, false);
 }
 
 /// Quanto a arte está aberta em `t` segundos: 0 = do tamanho do cartão, 1 = sobre os cinco.
@@ -565,8 +595,8 @@ fn splash_image(w: f32, face: f32, t: f32) -> (f32, f32, f32, f32) {
 }
 
 /// Um quadro do destaque: a arte sai do cartão `i`, cobre os cinco e se dissolve de volta.
-pub fn animate_splash(ctx: &mut StableClient<'_>, s: usize, i: usize, face: f32, t: f32) {
-    let root = splash_path(s, i);
+pub fn animate_splash(ctx: &mut StableClient<'_>, s: usize, i: usize, art: &str, t: f32) {
+    let (root, face) = (splash_path(s, i, art), art::face(art));
     let open = splash_open(t);
     let close = ((t - PLACE) / CLOSE).clamp(0.0, 1.0);
     let alpha = 1.0 - smooth((close - 0.3) / 0.7);
@@ -603,8 +633,8 @@ pub fn animate_splash(ctx: &mut StableClient<'_>, s: usize, i: usize, face: f32,
     ctx.ui_set_properties(&format!("{text}.rule"), &format!("x: {}px; width: {rule}px;", if s == 0 { 28.0 } else { 772.0 - rule }));
 }
 
-pub fn show_splash(ctx: &mut StableClient<'_>, s: usize, i: usize, visible: bool) {
-    ctx.ui_set_visible(&splash_path(s, i), visible);
+pub fn show_splash(ctx: &mut StableClient<'_>, s: usize, i: usize, art: &str, visible: bool) {
+    ctx.ui_set_visible(&splash_path(s, i, art), visible);
 }
 
 #[cfg(test)]
@@ -649,6 +679,11 @@ mod tests {
             assert_eq!(src.matches('"').count() % 2, 0, "{src}");
             println!("{src}");
         }
+    }
+
+    #[test]
+    fn art_key_fits_in_a_path() {
+        assert_eq!(art_key("asset/x.y/BanPickIllust/Dual Blader.v2"), "dual_blader_v2");
     }
 
     #[test]

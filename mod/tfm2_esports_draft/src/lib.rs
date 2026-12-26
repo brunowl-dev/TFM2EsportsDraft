@@ -66,8 +66,12 @@ fn set(ctx: &mut StableClient<'_>, path: &str, props: &str) {
 
 struct Splash {
     card: usize,
+    champ: String,
     art: String,
+    /// No futuro enquanto a cartinha do jogo não pousa.
     start: f32,
+    /// O nó só é criado quando começa, para ficar por cima da cartinha.
+    open: bool,
     /// A arte já está no cartão, por baixo do destaque.
     placed: bool,
 }
@@ -98,8 +102,8 @@ struct State {
     /// Lado da vez e cartões que escolhem agora.
     active: Option<usize>,
     turn: [Vec<bool>; 2],
-    /// Destaque em andamento em cada lado.
-    splash: [Option<Splash>; 2],
+    /// Destaques de cada lado, na ordem: o primeiro está em andamento ou espera a cartinha pousar.
+    splash: [Vec<Splash>; 2],
     /// Cartões brilhando: lado, cartão e o segundo em que começou.
     locks: Vec<(usize, usize, f32)>,
     /// Tamanho do desenho de cada cartão na última olhada, durante a troca.
@@ -108,6 +112,8 @@ struct State {
     swap_rows: usize,
     /// Quantos registros de posição já foram para o log nesta tela.
     dumps: u32,
+    /// Segundos em que os nós visíveis vão para o log: durante e depois da cartinha da primeira escolha.
+    showcase_log: Option<Vec<f32>>,
     /// Segundo em que a troca abriu, até o Toolbox ir para o log.
     toolbox_log: Option<f32>,
 }
@@ -181,6 +187,14 @@ impl StableExtension for Client {
             } else {
                 self.update_cards(ctx, st, t);
                 update_turn(ctx, st);
+                log_showcase(ctx, st, t);
+            }
+        }
+        if st.swap {
+            for (s, slots) in st.slots.iter().enumerate() {
+                for (slot, champ) in slots.iter().zip(&st.champs[s]) {
+                    board::hold_guess(ctx, slot, champ.as_ref().is_some_and(|c| self.art_of(c).is_some()));
+                }
             }
         }
         for slots in &st.slots {
@@ -213,8 +227,19 @@ fn animate(ctx: &mut StableClient<'_>, st: &mut State, t: f32, stage: bool, cove
     }
     board::animate_turn(ctx, t, st.active, &st.turn);
     for s in 0..2 {
-        let Some(splash) = &mut st.splash[s] else { continue };
+        // Um por vez: o seguinte, ao começar, encerra o que estava em andamento.
+        while st.splash[s].get(1).is_some_and(|next| t >= next.start) {
+            finish_splash(ctx, st, s, t);
+        }
+        let Some(splash) = st.splash[s].first_mut().filter(|p| t >= p.start) else { continue };
         let (i, since) = (splash.card, t - splash.start);
+        if !splash.open {
+            splash.open = board::start_splash(ctx, s, i, &splash.champ, st.names[s][i].trim(), &splash.art);
+            if !splash.open {
+                finish_splash(ctx, st, s, t);
+                continue;
+            }
+        }
         if since >= board::PLACE && !splash.placed {
             splash.placed = true;
             board::set_art(ctx, s, i, &st.slots[s][i], Some(&splash.art));
@@ -223,23 +248,26 @@ fn animate(ctx: &mut StableClient<'_>, st: &mut State, t: f32, stage: bool, cove
             finish_splash(ctx, st, s, t);
             continue;
         }
-        board::animate_splash(ctx, s, i, art::face(&splash.art), since);
-        board::show_splash(ctx, s, i, !covered);
+        board::animate_splash(ctx, s, i, &splash.art, since);
+        board::show_splash(ctx, s, i, &splash.art, !covered);
     }
-    for &(s, i, start) in &st.locks {
+    for &(s, i, start) in st.locks.iter().filter(|l| t >= l.2) {
         board::animate_lock(ctx, s, i, (t - start).min(board::LOCK));
     }
     st.locks.retain(|l| t - l.2 < board::LOCK);
 }
 
-/// Encerra o destaque do lado, se houver: a arte fica no cartão, que brilha.
+/// Encerra o primeiro destaque do lado, se houver: a arte fica no cartão, que brilha.
 fn finish_splash(ctx: &mut StableClient<'_>, st: &mut State, s: usize, t: f32) {
-    let Some(splash) = st.splash[s].take() else { return };
+    if st.splash[s].is_empty() {
+        return;
+    }
+    let splash = st.splash[s].remove(0);
     let i = splash.card;
     if let Some(slot) = st.slots[s].get(i).filter(|_| !splash.placed) {
         board::set_art(ctx, s, i, slot, Some(&splash.art));
     }
-    board::end_splash(ctx, s, i);
+    board::show_splash(ctx, s, i, &splash.art, false);
     st.locks.push((s, i, t));
 }
 
@@ -295,7 +323,9 @@ fn start_swap(ctx: &mut StableClient<'_>, st: &mut State, t: f32) {
     board::set_turn(ctx, None, &[vec![false; 5], vec![false; 5]]);
     (st.active, st.turn, st.dumps) = (None, Default::default(), 0);
     for s in 0..2 {
-        finish_splash(ctx, st, s, t);
+        while !st.splash[s].is_empty() {
+            finish_splash(ctx, st, s, t);
+        }
     }
     board::move_tools(ctx);
     st.toolbox_log = Some(t);
@@ -352,9 +382,9 @@ impl Client {
                     st.done[s][i] = done;
                     st.champs[s][i] = None;
                     // Escolha desfeita no meio do destaque.
-                    if st.splash[s].as_ref().is_some_and(|p| p.card == i) {
-                        st.splash[s] = None;
-                        board::end_splash(ctx, s, i);
+                    if let Some(k) = st.splash[s].iter().position(|p| p.card == i) {
+                        let splash = st.splash[s].remove(k);
+                        board::show_splash(ctx, s, i, &splash.art, false);
                     }
                     board::set_pick(ctx, s, i, done, "");
                     board::set_art(ctx, s, i, &st.slots[s][i], None);
@@ -377,17 +407,16 @@ impl Client {
                 let Some(i) = badge_slot(&text).filter(|&i| i < 5 && st.done[s].get(i) == Some(&true) && st.champs[s][i].is_none()) else { continue };
                 log_line(&format!("escolha {side} {i}: {champ}"));
                 let name = champ_name(ctx, &champ);
-                let art = self.art_of(&champ);
                 board::set_pick(ctx, s, i, true, &name);
-                st.champs[s][i] = Some(champ);
-                // Um destaque por lado: o que estava em andamento termina já.
-                finish_splash(ctx, st, s, t);
-                if let Some(a) = art.filter(|a| board::start_splash(ctx, s, i, &name, st.names[s][i].trim(), a)) {
-                    st.splash[s] = Some(Splash { card: i, art: a.to_string(), start: t, placed: false });
+                let start = t + board::LAND;
+                if let Some(art) = self.art_of(&champ) {
+                    board::show_native(ctx, &st.slots[s][i], false);
+                    st.splash[s].push(Splash { card: i, champ: name, art: art.to_string(), start, open: false, placed: false });
                 } else {
-                    board::set_art(ctx, s, i, &st.slots[s][i], art);
-                    st.locks.push((s, i, t));
+                    st.locks.push((s, i, start));
                 }
+                st.champs[s][i] = Some(champ);
+                st.showcase_log.get_or_insert_with(|| vec![t + 2.5, t + 1.3, t + 0.5]);
             }
         }
     }
@@ -405,9 +434,12 @@ impl Client {
                 if std::mem::replace(&mut st.seen[s][i], size) != size {
                     continue;
                 }
-                let picks: Vec<String> = st.sizes[s].iter().map(|(c, _)| c.clone()).collect();
                 let hidden = !st.sizes[s].iter().any(|(_, k)| same_size(*k, size));
-                let champ = if hidden { board::toolbox_guess(ctx, &st.slots[s][i], &picks) } else { champ_by_size(&st.sizes[s], size) };
+                let champ = if hidden {
+                    board::toolbox_guess(ctx, &st.slots[s][i]).and_then(|(text, size)| champ_by_guess(&st.sizes[s], &text, size))
+                } else {
+                    champ_by_size(&st.sizes[s], size)
+                };
                 if champ == st.champs[s][i] {
                     continue;
                 }
@@ -440,6 +472,30 @@ fn champ_by_size(sizes: &[(String, (f32, f32))], size: (f32, f32)) -> Option<Str
     }
 }
 
+/// O Toolbox escreve o nome no idioma do jogo, ou só a rota. Em inglês, o nome é o id do campeão com espaços;
+/// senão, vale o tamanho do desenho.
+fn champ_by_guess(sizes: &[(String, (f32, f32))], text: &str, size: (f32, f32)) -> Option<String> {
+    let id = text.trim().to_lowercase().replace([' ', '-'], "_");
+    let named = sizes.iter().find(|(c, _)| c.to_lowercase() == id).map(|(c, _)| c.clone());
+    named.or_else(|| champ_by_size(sizes, size))
+}
+
+/// Para descobrir o nó da cartinha do jogo: o que estiver visível nela e não depois.
+fn log_showcase(ctx: &StableClient<'_>, st: &mut State, t: f32) {
+    let Some(times) = &mut st.showcase_log else { return };
+    if !times.last().is_some_and(|at| t >= *at) {
+        return;
+    }
+    times.pop();
+    log_line(&format!("visiveis em {t:.1}:"));
+    for name in ctx.ui_child_names("main") {
+        let path = format!("main.{name}");
+        if ctx.ui_visible(&path) == Some(true) {
+            log_line(&format!("  {name}: {:?} filhos={}", ctx.ui_node_rect(&path), ctx.ui_child_count(&path).unwrap_or(0)));
+        }
+    }
+}
+
 /// Posições reais, para conferir o layout pelo log.
 fn dump(ctx: &StableClient<'_>, st: &State) {
     let mut nodes: Vec<String> = ["main.champions", "main.champion_info", "main.champion_info.skill1", "main.champion_info.ult",
@@ -449,7 +505,9 @@ fn dump(ctx: &StableClient<'_>, st: &State) {
         .to_vec();
     nodes.extend(st.slots.iter().flatten().cloned());
     for (s, side) in SIDES.iter().enumerate() {
-        nodes.extend((0..5).map(|i| board::art_node(s, i)));
+        for root in (0..5).map(|i| board::art_root(s, i)) {
+            nodes.extend(ctx.ui_child_names(&root).iter().map(|n| format!("{root}.{n}")));
+        }
         // Para separar dois campeões do mesmo tamanho na troca.
         nodes.extend((0..5).map(|i| format!("main.swap.{side}_table.swap_slot_{i}.data.champion.icon")));
     }
@@ -457,8 +515,10 @@ fn dump(ctx: &StableClient<'_>, st: &State) {
     for n in nodes {
         log_line(&format!("  {n}: visivel={:?} rect={:?}", ctx.ui_visible(&n), ctx.ui_node_rect(&n)));
     }
-    for name in ctx.ui_child_names("main").iter().filter(|n| n.contains("toolkit")) {
-        log_line(&format!("  toolbox {name}: {:?}", ctx.ui_node_rect(&format!("main.{name}"))));
+    for parent in ["main", "main.bottom"] {
+        for name in ctx.ui_child_names(parent).iter().filter(|n| n.contains("toolkit")) {
+            log_line(&format!("  toolbox {parent}.{name}: {:?}", ctx.ui_node_rect(&format!("{parent}.{name}"))));
+        }
     }
     for side in SIDES {
         for table in [format!("main.bottom.{side}_side.bans"), format!("main.swap.{side}_table")] {
@@ -481,6 +541,14 @@ mod tests {
         assert_eq!(champ_by_size(&sizes, (129.0, 153.0)).as_deref(), Some("a"));
         assert_eq!(champ_by_size(&sizes, (93.0, 147.0)), None);
         assert_eq!(champ_by_size(&sizes, (50.0, 50.0)), None);
+    }
+
+    #[test]
+    fn toolbox_guess_uses_name_then_size() {
+        let sizes = vec![("dual_blader".to_string(), (129.0, 165.0)), ("gladiator".to_string(), (99.0, 171.0)), ("magic_knight".to_string(), (99.0, 171.0))];
+        assert_eq!(champ_by_guess(&sizes, "Gladiator", (99.0, 171.0)).as_deref(), Some("gladiator"));
+        assert_eq!(champ_by_guess(&sizes, "Mid", (129.0, 165.0)).as_deref(), Some("dual_blader"));
+        assert_eq!(champ_by_guess(&sizes, "Mid", (99.0, 171.0)), None);
     }
 
     #[test]
