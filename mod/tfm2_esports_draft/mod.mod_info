@@ -2,7 +2,7 @@
   "mod_id": "tfm2_esports_draft",
   "name": "Esports Draft",
   "author": "LashBWL",
-  "version": "0.12.2",
+  "version": "0.12.3",
   "mod_type": "native",
   "contains_code": true,
   "description": "Broadcast-style ban/pick screen. Work in progress. Code by Claude (Anthropic AI).",
