@@ -6,6 +6,7 @@
 mod art;
 mod board;
 mod players;
+mod series;
 mod stage;
 mod theme;
 
@@ -141,6 +142,9 @@ struct State {
     /// Cartões que mudaram pelo nome e ainda não foram redesenhados.
     redraw: Vec<(usize, usize)>,
     swap_rows: usize,
+    /// Vitórias na série, e quantas vezes já procurou: ver `series::wins`.
+    wins: Option<[usize; 2]>,
+    wins_tries: usize,
     /// Quantos registros de posição já foram para o log nesta tela.
     dumps: u32,
 }
@@ -199,6 +203,17 @@ impl StableExtension for Client {
             stage::show(ctx, stage);
             board::place_list(ctx, stage);
         }
+        // Procurar no save custa: só em três momentos, porque a cópia dele às vezes chega atrasada.
+        if st.wins.is_none() && [1.0, 4.0, 10.0].get(st.wins_tries).is_some_and(|&at| t >= at) {
+            st.wins_tries += 1;
+            let start = Instant::now();
+            let names = SIDES.map(|side| ctx.ui_text(&format!("main.bottom.{side}_side.name")).unwrap_or_default());
+            let teams = stage::teams(ctx, &names);
+            if let [Some(a), Some(b)] = teams {
+                st.wins = series::wins(ctx, [a, b]);
+            }
+            log_line(&format!("serie: times {teams:?} vitorias {:?} em {} ms", st.wins, start.elapsed().as_millis()));
+        }
         let covered = OVERLAYS.iter().any(|n| ctx.ui_visible(n) == Some(true));
         let shown = (!covered && ctx.ui_visible(COACH) != Some(true)).then_some(stage);
         if st.buttons != Some(shown) {
@@ -245,6 +260,7 @@ impl StableExtension for Client {
             board::hold_slots(ctx, slots);
         }
         board::hold_hints(ctx);
+        board::hold_patch(ctx);
         board::hold_buttons(ctx, st.swap);
         animate(ctx, st, t, stage, covered);
         st.last = t;
@@ -423,6 +439,7 @@ impl Client {
     fn refresh(&self, ctx: &mut StableClient<'_>, st: &mut State, stage: bool) {
         board::place_list(ctx, stage);
         board::fit_bans(ctx, st.intro_done);
+        board::hold_sets(ctx, st.wins);
         let step = if st.swap { "swap".into() } else { ctx.ui_text("main.header.step").unwrap_or_default() };
         if step != st.step {
             log_line(&format!("fase: {step:?}"));
@@ -714,6 +731,9 @@ fn dump(ctx: &StableClient<'_>, st: &State) {
     // Botões de outros mods, que os cartões podem cobrir.
     for name in ctx.ui_child_names("main.bottom") {
         log_line(&format!("  main.bottom.{name}: {:?}", ctx.ui_node_rect(&format!("main.bottom.{name}"))));
+    }
+    for node in ["", ".skill1", ".skill1.data", ".ult"].map(|n| format!("main.champion_info{n}")) {
+        log_line(&format!("  {node}: filhos={:?}", ctx.ui_child_names(&node)));
     }
     for side in SIDES {
         for table in [format!("main.bottom.{side}_side.bans"), format!("main.swap.{side}_table")] {

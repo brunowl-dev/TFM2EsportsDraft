@@ -67,9 +67,7 @@ pub fn fill(ctx: &mut StableClient<'_>, labels: &[Vec<String>; 2]) -> bool {
     if names.iter().chain(labels.iter().flatten()).any(|n| n.trim().is_empty()) || labels.iter().any(Vec::is_empty) {
         return false;
     }
-    let teams: Vec<(usize, String)> =
-        ctx.team_ids().into_iter().filter_map(|id| Some((id, ctx.team_name(id)?.trim().to_string()))).collect();
-    let ids = [0, 1].map(|s| team_of(&names[s], &teams));
+    let ids = teams(ctx, &names);
     let mut roster: [Vec<(usize, String)>; 2] = Default::default();
     for id in ctx.athlete_ids() {
         let Some(team) = ctx.record_get_i64(RecordKindV1::Athlete, id, "contract.InContract.team_id") else { continue };
@@ -122,6 +120,13 @@ pub fn animate(ctx: &mut StableClient<'_>, t: f32, last: f32) {
             }
         }
     }
+}
+
+/// Id de cada time pelo nome que está no placar.
+pub fn teams(ctx: &StableClient<'_>, names: &[String; 2]) -> [Option<usize>; 2] {
+    let all: Vec<(usize, String)> =
+        ctx.team_ids().into_iter().filter_map(|id| Some((id, ctx.team_name(id)?.trim().to_string()))).collect();
+    [0, 1].map(|s| team_of(&names[s], &all))
 }
 
 /// O texto pode ter liga e seed depois do nome ("T1 LCK #3").

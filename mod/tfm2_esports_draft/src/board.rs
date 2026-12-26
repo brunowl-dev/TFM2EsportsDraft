@@ -305,7 +305,7 @@ pub fn build(ctx: &mut StableClient<'_>) {
         set(ctx, &format!("{root}.icon_slot.icon"), "width: 80px; height: 80px;");
         // No lugar dele, a sigla: ver `set_tag`.
         set(ctx, &format!("{root}.name"), &format!("y: {AWAY}px;"));
-        set(ctx, &format!("{root}.sets"), &format!("x: {}px; y: 180px;", 844.0 * k));
+        set(ctx, &format!("{root}.sets"), "y: 180px;");
         set(ctx, &format!("{root}.bans"), &format!("x: {}px; y: -60px;", 4.0 * k));
         // Ferramentas do técnico: ao lado dos bans, senão ficariam em cima dos cartões.
         set(ctx, &format!("main.{side}_coach_dialogue_tools"), &format!("x: {}px; y: {}px;", 300.0 * k, -(CARD_H + 14.0)));
@@ -570,6 +570,48 @@ pub fn animate_line(ctx: &mut StableClient<'_>, line: &mut Option<(f32, f32)>, l
     *line = Some(now);
     ctx.ui_set_properties(&path, &format!("x: {}px; width: {}px; color: {}ff;", now.0.round(), now.1.round(), theme::current().line.unwrap_or(color(s))));
     ctx.ui_set_visible(&path, true);
+}
+
+/// Meio da sigla de cada time, a partir da borda da tela do lado dele.
+const TAG_X: f32 = 868.0;
+
+/// Quadrados da série: no meio, embaixo da sigla, e as vitórias (`wins`) na cor do lado, de fora para dentro. Sem
+/// `wins`, ficam as cores do jogo.
+pub fn hold_sets(ctx: &mut StableClient<'_>, wins: Option<[usize; 2]>) {
+    for (s, side) in SIDES.iter().enumerate() {
+        let root = format!("main.bottom.{side}_side.sets");
+        let squares: Vec<String> = ctx.ui_child_names(&root).into_iter().map(|n| format!("{root}.{n}")).filter(|n| ctx.ui_visible(n) == Some(true)).collect();
+        let n = squares.len();
+        if n == 0 {
+            continue;
+        }
+        let x = TAG_X - (n as f32 * 18.0 - 2.0) / 2.0;
+        ctx.ui_set_properties(&root, &format!("x: {}px;", if s == 0 { x } else { -x }));
+        let Some(wins) = wins else { continue };
+        for (i, square) in squares.iter().enumerate() {
+            let from_outside = if s == 0 { i } else { n - 1 - i };
+            let fill = if from_outside < wins[s] { color(s) } else { "#4a4c56" };
+            ctx.ui_set_properties(square, &format!("color: {fill}ff;"));
+        }
+    }
+}
+
+/// Mudanças do patch que o Toolbox escreve em cada habilidade ("80% → 64%"): ele conta com o painel de 427 px do jogo, e
+/// o nosso tem 290. Ele as recria a cada campeão, sempre largas.
+pub fn hold_patch(ctx: &mut StableClient<'_>) {
+    const PATCH: &str = "drafters_toolkit_patch";
+    for skill in ["skill1", "skill2", "ult"] {
+        for parent in ["", ".data"] {
+            let root = format!("main.champion_info.{skill}{parent}.{PATCH}");
+            if !ctx.ui_node_rect(&root).is_some_and(|r| r.2 > 270.0) {
+                continue;
+            }
+            ctx.ui_set_properties(&root, "width: 270px;");
+            for row in ctx.ui_child_names(&root).iter().filter(|n| n.starts_with("row")) {
+                ctx.ui_set_properties(&format!("{root}.{row}.value"), "anchor_x: 1; pivot_x: 1; x: -6px; align_x: Right;");
+            }
+        }
+    }
 }
 
 pub fn slots(ctx: &StableClient<'_>, side: &str) -> Vec<String> {
