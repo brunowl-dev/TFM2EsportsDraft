@@ -6,7 +6,7 @@
 use mod_api_stable::StableClient;
 
 use crate::theme::{self, font, mix};
-use crate::{art, log_line, set, MOD_ID, SIDES};
+use crate::{art, log_line, set, stage, MOD_ID, SIDES};
 
 /// Topo dos cartões: como nas transmissões, e 20 px abaixo do fim do palco.
 const TOP: f32 = 830.0;
@@ -822,9 +822,11 @@ pub fn art_root(s: usize, i: usize) -> String {
 
 /// Tag do time, se os cinco nomes começam com a mesma palavra ("T1 Faker"): é o que faz o EsportsNames.
 pub fn team_tag(names: &[String]) -> Option<&str> {
-    let mut tags = names.iter().map(|n| n.trim().split_once(' ').map(|(tag, _)| tag));
+    // O nome que o jogo cortou pode estar sem ela: o EsportsNames não o reconhece.
+    let whole: Vec<&String> = names.iter().filter(|n| stage::cut(n).is_none()).collect();
+    let mut tags = whole.iter().map(|n| n.trim().split_once(' ').map(|(tag, _)| tag));
     let first = tags.next()??;
-    (names.len() > 1 && tags.all(|t| t == Some(first))).then_some(first)
+    (whole.len() > 1 && tags.all(|t| t == Some(first))).then_some(first)
 }
 
 /// Tamanho da letra para o texto caber: `size` até `fits` letras, e menor na proporção daí em diante.
@@ -1247,6 +1249,8 @@ mod tests {
         assert_eq!(team_tag(&team(["T1 Faker", "T1 Oner", "T1 Keria"])), Some("T1"));
         assert_eq!(team_tag(&team(["Faker", "Oner", "Keria"])), None);
         assert_eq!(team_tag(&team(["T1 Faker", "GEN Canyon", "T1 Keria"])), None);
+        assert_eq!(team_tag(&team(["BrokenBl...", "G2 Hans Sama", "G2 Caps"])), Some("G2"));
+        assert_eq!(team_tag(&team(["BrokenBl...", "SkewMond", "Caps"])), None);
         assert_eq!(team_tag(&[]), None);
     }
 

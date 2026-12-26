@@ -104,6 +104,8 @@ struct State {
     filled: bool,
     slots: [Vec<String>; 2],
     names: [Vec<String>; 2],
+    /// Os mesmos, sem o corte do jogo: ver `stage::full_names`.
+    full: [Vec<String>; 2],
     /// Cartões preenchidos e o campeão de cada um, se já identificado.
     done: [Vec<bool>; 2],
     champs: [Vec<Option<String>>; 2],
@@ -314,7 +316,7 @@ fn animate(ctx: &mut StableClient<'_>, st: &mut State, t: f32, stage: bool, cove
         let Some(splash) = st.splash[s].first_mut().filter(|p| t >= p.start) else { continue };
         let since = t - splash.start;
         if !splash.open {
-            let player = splash.show.card.map_or("", |i| st.names[s][i].trim());
+            let player = splash.show.card.map_or("", |i| st.full[s].get(i).map_or("", |n| n.trim()));
             splash.open = board::start_splash(ctx, &splash.show, &splash.champ, player);
             if !splash.open {
                 finish_splash(ctx, st, s, t);
@@ -466,7 +468,8 @@ impl Client {
             let names: Vec<String> = st.slots[s].iter().take(5).map(|n| ctx.ui_text(&format!("{n}.wait.name")).unwrap_or_default().trim().to_string()).collect();
             if names != st.names[s] {
                 let tag = board::team_tag(&names);
-                for (i, name) in names.iter().enumerate() {
+                st.full[s] = stage::full_names(ctx, s, &names);
+                for (i, name) in st.full[s].iter().enumerate() {
                     let short = tag.and_then(|t| name.strip_prefix(t)).map_or(name.as_str(), str::trim);
                     board::set_name(ctx, s, i, short);
                 }

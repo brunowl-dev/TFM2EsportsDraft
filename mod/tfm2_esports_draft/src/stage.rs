@@ -68,15 +68,7 @@ pub fn fill(ctx: &mut StableClient<'_>, labels: &[Vec<String>; 2]) -> bool {
         return false;
     }
     let ids = teams(ctx, &names);
-    let mut roster: [Vec<(usize, String)>; 2] = Default::default();
-    for id in ctx.athlete_ids() {
-        let Some(team) = ctx.record_get_i64(RecordKindV1::Athlete, id, "contract.InContract.team_id") else { continue };
-        for (s, t) in ids.iter().enumerate() {
-            if t.is_some_and(|t| t as i64 == team) {
-                roster[s].push((id, ctx.athlete_name(id).unwrap_or_default().trim().to_string()));
-            }
-        }
-    }
+    let roster = rosters(ctx, ids);
     let mut rects = 0;
     for (s, side) in SIDES.iter().enumerate() {
         ctx.ui_set_text(&format!("{ROOT}.team_{side}"), names[s].trim());
@@ -122,6 +114,38 @@ pub fn animate(ctx: &mut StableClient<'_>, t: f32, last: f32) {
     }
 }
 
+/// Jogadores de cada time: id e nome no save.
+fn rosters(ctx: &StableClient<'_>, ids: [Option<usize>; 2]) -> [Vec<(usize, String)>; 2] {
+    let mut roster: [Vec<(usize, String)>; 2] = Default::default();
+    for id in ctx.athlete_ids() {
+        let Some(team) = ctx.record_get_i64(RecordKindV1::Athlete, id, "contract.InContract.team_id") else { continue };
+        for (s, t) in ids.iter().enumerate() {
+            if t.is_some_and(|t| t as i64 == team) {
+                roster[s].push((id, ctx.athlete_name(id).unwrap_or_default().trim().to_string()));
+            }
+        }
+    }
+    roster
+}
+
+/// O jogo corta os nomes compridos ("BrokenBl..."): o começo que sobrou.
+pub fn cut(name: &str) -> Option<&str> {
+    name.trim().strip_suffix("...").or_else(|| name.trim().strip_suffix('…')).map(str::trim_end).filter(|n| !n.is_empty())
+}
+
+/// Troca os nomes cortados pelos inteiros, que estão no save.
+pub fn full_names(ctx: &StableClient<'_>, s: usize, names: &[String]) -> Vec<String> {
+    if !names.iter().any(|n| cut(n).is_some()) {
+        return names.to_vec();
+    }
+    let teams_on_screen = SIDES.map(|side| ctx.ui_text(&format!("main.bottom.{side}_side.name")).unwrap_or_default());
+    let roster = rosters(ctx, teams(ctx, &teams_on_screen)).into_iter().nth(s).unwrap_or_default();
+    names.iter().map(|n| {
+        let id = cut(n).and_then(|_| player_of(n, &roster));
+        id.and_then(|id| roster.iter().find(|r| r.0 == id)).map_or_else(|| n.clone(), |r| r.1.clone())
+    }).collect()
+}
+
 /// Id de cada time pelo nome que está no placar.
 pub fn teams(ctx: &StableClient<'_>, names: &[String; 2]) -> [Option<usize>; 2] {
     let all: Vec<(usize, String)> =
@@ -139,6 +163,14 @@ fn team_of(text: &str, teams: &[(usize, String)]) -> Option<usize> {
 
 /// O texto pode ter a sigla do EsportsNames antes do nome ("GEN Kiin").
 fn player_of(label: &str, roster: &[(usize, String)]) -> Option<usize> {
+    if let Some(start) = cut(label) {
+        // Com ou sem a sigla. Dois com o mesmo começo: não dá para saber.
+        let starts = [Some(start), start.split_once(' ').map(|(_, n)| n)];
+        return starts.into_iter().flatten().find_map(|start| {
+            let mut found = roster.iter().filter(|(_, n)| n.starts_with(start));
+            found.next().filter(|_| found.next().is_none()).map(|(id, _)| *id)
+        });
+    }
     let whole = |n: &str| {
         !n.is_empty() && label.trim().strip_suffix(n).is_some_and(|r| r.is_empty() || r.ends_with(char::is_whitespace))
     };
@@ -159,5 +191,9 @@ mod tests {
         assert_eq!(player_of("GEN Kiin", &roster), Some(7));
         assert_eq!(player_of("Kiin", &roster), Some(7));
         assert_eq!(player_of("Akiin", &roster), None);
+        // G2 na v0.12.0: o jogo cortou o nome, e o EsportsNames não pôs a sigla.
+        let g2 = vec![(1, "BrokenBlade".to_string()), (2, "Hans Sama".to_string()), (3, "Hans Zwei".to_string())];
+        assert_eq!((player_of("BrokenBl...", &g2), player_of("G2 Broken…", &g2)), (Some(1), Some(1)));
+        assert_eq!((player_of("Hans...", &g2), player_of("...", &g2)), (None, None));
     }
 }
