@@ -115,7 +115,8 @@ namespace TFM2DraftPicker
             }
             Row["line"] = "side";
             // Tamanho que preenche o cartão em cada fonte.
-            Row["size"] = Row["font"] == "encode_expanded" ? "15" : Row["font"] == "barlow" ? "18" : "24";
+            bool vertical = Row["icon"] == "side";
+            Row["size"] = Row["font"] == "encode_expanded" ? (vertical ? "20" : "15") : Row["font"] == "barlow" ? (vertical ? "25" : "18") : vertical ? "32" : "24";
             Row["title"] = Row["font"];
         }
 
@@ -211,6 +212,17 @@ namespace TFM2DraftPicker
             font.SelectedIndex = Array.IndexOf(files, theme.Row["font"]);
             font.SelectedIndexChanged += delegate { theme.Row["font"] = files[font.SelectedIndex]; Redraw(); };
             Field(ref x, 184, PickerForm.L("Fonte", "Font", "글꼴", "字体"), font);
+            var layout = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Size = new Size(180, 28) };
+            string[] places = { "center", "low", "side" };
+            layout.Items.AddRange(new object[]
+            {
+                PickerForm.L("Deitado, rota no meio", "Flat, role centered", "가로, 포지션 중앙", "横排，位置居中"),
+                PickerForm.L("Deitado, rota embaixo", "Flat, role at bottom", "가로, 포지션 아래", "横排，位置靠下"),
+                PickerForm.L("Em pé", "Vertical", "세로", "竖排")
+            });
+            layout.SelectedIndex = Math.Max(0, Array.IndexOf(places, theme.Row["icon"]));
+            layout.SelectedIndexChanged += delegate { theme.Row["icon"] = places[layout.SelectedIndex]; Redraw(); };
+            Field(ref x, 184, PickerForm.L("Nome do jogador", "Player name", "선수 이름", "选手名字"), layout);
             LogoField(ref x, 184, PickerForm.L("Logo do meio", "Middle logo", "가운데 로고", "中间徽标"));
 
             x = 12;
@@ -222,7 +234,6 @@ namespace TFM2DraftPicker
 
             x = 12;
             Check(ref x, PickerForm.L("Nomes em maiúsculas", "Uppercase names", "이름 대문자", "名字大写"), "upper", "1", "0");
-            Check(ref x, PickerForm.L("Símbolo da rota embaixo", "Role icon at the bottom", "포지션 아이콘 아래로", "位置图标靠下"), "icon", "low", "center");
             Check(ref x, PickerForm.L("Listras nos cartões", "Striped cards", "카드 줄무늬", "卡片条纹"), "tex", "1", "0");
 
             Controls.Add(new Label

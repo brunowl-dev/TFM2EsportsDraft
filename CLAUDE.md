@@ -3,8 +3,8 @@
 Ideia do autor (2026-12-26): a tela de escolha e banimento (ban/pick) do **Teamfight Manager 2** no estilo das transmissões
 de LoL, com o visual de cada liga, como o `../EsportsScoreboards` faz com a partida. Nome da pasta provisório.
 
-**Estado (2026-12-26, v0.8.2):** visto no jogo em vídeo até a v0.8.1 (visual Worlds): fontes, degradê, logo, artes nos bans, linha do turno,
-destaques e troca certos. Falta ver: o nome escondido sob a etiqueta do Toolbox, o ban da vez mais claro e um visual do jogador. O que acontece vai para
+**Estado (2026-12-26, v0.9.0):** visto no jogo em vídeo até a v0.8.1 (visual Worlds): fontes, degradê, logo, artes nos bans, linha do turno,
+destaques e troca certos. Falta ver: o nome em pé, o nome escondido sob a etiqueta do Toolbox, o ban da vez mais claro e um visual do jogador. O que acontece vai para
 `%APPDATA%\TFM2EsportsDraft\mod.log` (`recusado` = propriedade que o jogo não aceitou; `posicoes` = onde cada nó ficou; `troca ... None` =
 campeão não identificado; `desenho` = tamanho e posição do desenho).
 View Plus e `bp_board` devem ficar desligados. Repositório (público): https://github.com/brunowl-dev/TFM2EsportsDraft
@@ -41,7 +41,9 @@ liberou rodar o `install.bat` quando for preciso.
 - Símbolo da liga entre as logos dos times (pedido do autor; o "Bo1" desce para o meio das siglas): `ui/logo_<id>.png`, de `tools/make_logos.ps1`, a partir dos símbolos oficiais
   (static.lolesports.com) em `referencias/simbolos`. O visual padrão não tem.
 - Degradê do jogo: `gradient_top` e `gradient_bottom` em nó `color`.
-- **Nome sempre deitado** (decidido pelo autor): em pé ele achou feio. O jogo também não gira texto.
+- **Nome em pé** em LEC, LCS, LCP, CBLOL, MSI e Worlds; deitado em LCK, LPL e no padrão (decidido pelo autor, como nas transmissões). O jogo
+  não gira texto: `tools/make_vertical_fonts.py` gera fontes com as letras giradas, uma label por letra (`vertical_name`), com as larguras em
+  `src/vertical.tsv`. Só alfabeto latino, até 16 letras; senão fica deitado. O nome do campeão continua deitado.
 - **Criador de visuais** (pedido do autor): `editor/CustomTheme.cs`, como no Scoreboards. Grava em `%APPDATA%\TFM2EsportsDraft\` o
   `custom.tsv` (pasta das logos na 1ª linha; depois, linhas no formato do `themes.tsv`, id `user_<n>`) e `user_<n>.png`; a logo que o jogo
   lê é `ui/logo_user_<n>.png`, refeita ao abrir o seletor. O jogador escolhe 5 cores; `Derive` calcula o resto e escurece fundo claro.

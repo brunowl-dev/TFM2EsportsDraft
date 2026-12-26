@@ -2,7 +2,7 @@
 //! %APPDATA%\TFM2EsportsDraft\config.ini. Lido a cada draft novo: trocar com a tela aberta exigiria remover nós com
 //! imagem de mod, e isso apaga as outras (ver `board::set_art`).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, RwLock};
 
 /// Vetor por lado: azul = 0, vermelho = 1. Degradê: de cima para baixo. Cores sem a transparência, fora `sep`.
@@ -17,6 +17,8 @@ pub struct Theme {
     pub size: u32,
     /// Símbolo da rota logo acima do nome, e não no meio do cartão.
     pub low_icon: bool,
+    /// Nome em pé, na borda de fora do cartão, com o símbolo ao lado.
+    pub vertical: bool,
     pub color: [&'static str; 2],
     pub card: [[&'static str; 2]; 2],
     /// Quanto os cartões perto do centro se aproximam da cor do painel (0 a 1).
@@ -72,6 +74,7 @@ fn parse(line: &'static str) -> Option<Theme> {
         upper: c[4] == "1",
         size: c[5].parse().ok()?,
         low_icon: c[6] == "low",
+        vertical: c[6] == "side",
         color: [rgb(7)?, rgb(8)?],
         card: [[rgb(9)?, rgb(10)?], [rgb(11)?, rgb(12)?]],
         fade: c[13].parse().ok()?,
@@ -117,6 +120,20 @@ pub fn font(name: &str) -> String {
     format!(r#"font: "asset/{}/font/set/{name}";"#, crate::MOD_ID)
 }
 
+/// Larguras das letras das fontes giradas, em milésimos do tamanho: ver tools/make_vertical_fonts.py.
+static WIDTHS: LazyLock<HashMap<(&'static str, char), f32>> = LazyLock::new(|| {
+    let row = |l: &'static str| {
+        let mut c = l.split('\t');
+        Some(((c.next()?, char::from_u32(c.next()?.parse().ok()?)?), c.next()?.parse::<f32>().ok()? / 1000.0))
+    };
+    include_str!("vertical.tsv").lines().filter_map(row).collect()
+});
+
+/// Largura de cada letra, em relação ao tamanho. None = a fonte girada não tem alguma (outro alfabeto).
+pub fn widths(font: &'static str, text: &str) -> Option<Vec<f32>> {
+    text.chars().map(|c| WIDTHS.get(&(font, c)).copied()).collect()
+}
+
 /// Cor entre `a` (k = 0) e `b` (k = 1).
 pub fn mix(a: &str, b: &str, k: f32) -> String {
     let part = |c: &str, i: usize| u8::from_str_radix(&c[i..i + 2], 16).unwrap_or(0) as f32;
@@ -139,7 +156,8 @@ mod tests {
         for t in THEMES.iter() {
             let logo = format!("{}/ui/logo_{}.png", env!("CARGO_MANIFEST_DIR"), t.id);
             assert_eq!(std::path::Path::new(&logo).exists(), t.id != "broadcast", "{logo}");
-            for f in [t.font, t.title] {
+            let vertical = format!("{}_vertical", t.font);
+            for f in [t.font, t.title].into_iter().chain(t.vertical.then_some(vertical.as_str())) {
                 let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("font");
                 assert!(root.join(format!("{f}.ttf")).exists() && root.join(format!("set/{f}.font_set")).exists(), "{f}");
             }
@@ -171,6 +189,14 @@ mod tests {
         let table = custom_table();
         for id in table.lines().skip(1).filter_map(|l| l.split('\t').next()) {
             println!("{:?} logo={}", chosen(&format!("theme={id}"), &table), USER_LOGOS.contains(id));
+        }
+    }
+
+    #[test]
+    fn vertical_letters_have_width() {
+        for t in THEMES.iter().filter(|t| t.vertical) {
+            assert_eq!(widths(t.font, "Faker é 1").map(|w| w.len()), Some(9));
+            assert_eq!(widths(t.font, "페이커"), None);
         }
     }
 

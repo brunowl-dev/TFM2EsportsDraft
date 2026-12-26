@@ -90,13 +90,13 @@ namespace TFM2DraftPicker
             using (var b = new LinearGradientBrush(new RectangleF(x, y - 1, w, h + 2), top, bottom, LinearGradientMode.Vertical)) g.FillRectangle(b, x, y, w, h);
         }
 
-        void Write(Graphics g, string s, string font, float size, Color c, float x, float y, float w, float h)
+        void Write(Graphics g, string s, string font, float size, Color c, float x, float y, float w, float h, StringAlignment align = StringAlignment.Center)
         {
             FontFamily family = fonts[Theme[font]];
             FontStyle style = new[] { FontStyle.Regular, FontStyle.Bold }.First(family.IsStyleAvailable);
             using (var f = new Font(family, size, style, GraphicsUnit.Pixel))
             using (var b = new SolidBrush(c))
-            using (var sf = new StringFormat(StringFormatFlags.NoWrap) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+            using (var sf = new StringFormat(StringFormatFlags.NoWrap) { Alignment = align, LineAlignment = StringAlignment.Center })
                 g.DrawString(s, f, b, new RectangleF(x, y, w, h), sf);
         }
 
@@ -129,9 +129,18 @@ namespace TFM2DraftPicker
                     if (s == 1 && i == 2) Gradient(g, Color.FromArgb(30, team), Color.FromArgb(200, team), x, top, 160, 250);
                     Fill(g, C("sep_" + side[s]), s == 0 ? x + 158 : x, top + 10, 2, 230);
                     using (var p = new Pen(Color.FromArgb(110, 255, 255, 255), 5))
-                        g.DrawRectangle(p, x + 64, top + (Theme["icon"] == "low" ? 130 : 88) + 4, 32, 32);
+                        g.DrawRectangle(p, x + (Theme["icon"] != "side" ? 64 : s == 0 ? 46 : 82), top + (Theme["icon"] == "side" ? 198 : Theme["icon"] == "low" ? 130 : 88) + 4, 32, 32);
                     string name = Theme["upper"] == "1" ? names[s][i].ToUpperInvariant() : names[s][i];
-                    Write(g, name, "font", float.Parse(Theme["size"], CultureInfo.InvariantCulture) * 1.2f, white, x - 20, top + 178, 200, 36);
+                    if (Theme["icon"] == "side")
+                    {
+                        // Em pé, de baixo para cima.
+                        GraphicsState state = g.Save();
+                        g.TranslateTransform(x + (s == 0 ? 2 : 118), top + 244);
+                        g.RotateTransform(-90);
+                        Write(g, name, "font", float.Parse(Theme["size"], CultureInfo.InvariantCulture) * 1.1f, white, 0, 0, 180, 40, StringAlignment.Near);
+                        g.Restore(state);
+                    }
+                    else Write(g, name, "font", float.Parse(Theme["size"], CultureInfo.InvariantCulture) * 1.2f, white, x - 20, top + 178, 200, 36);
                     Fill(g, C("ban_" + side[s]), ban, 4, 54, 54);
                     using (var p = new Pen(Color.FromArgb(170, 255, 255, 255), 3)) g.DrawLine(p, ban + 14, 18, ban + 40, 44);
                 }
@@ -189,7 +198,7 @@ namespace TFM2DraftPicker
 
             string mod = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
             ui = Path.Combine(mod, "ui");
-            foreach (string file in Directory.GetFiles(Path.Combine(mod, "font"), "*.ttf"))
+            foreach (string file in Directory.GetFiles(Path.Combine(mod, "font"), "*.ttf").Where(f => !f.EndsWith("_vertical.ttf")))
             {
                 var c = new PrivateFontCollection();
                 c.AddFontFile(file);

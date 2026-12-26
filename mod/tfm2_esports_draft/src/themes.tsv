@@ -2,9 +2,9 @@ id	label	font	title	upper	size	icon	blue	red	card_b0	card_b1	card_r0	card_r1	fad
 broadcast	BROADCAST	barlow_condensed	barlow_condensed	1	24	center	#3f9dff	#ff4d5e	#0a1322	#143763	#1c0b12	#571a2b	0	#141926	#080a10	#3f9dff50	#ff4d5e50	side	#12243f	#3a1420	1
 lck	LCK	encode_expanded	encode_expanded	0	15	center	#8f88ff	#ff7fa6	#13152e	#0c0a30	#13152e	#0c0a30	0	#1c0f52	#140a3a	#ffffffc0	#ffffffc0	#ffffff	#1a1838	#1a1838	0
 lpl	LPL	barlow	barlow_condensed	1	17	low	#3f9be8	#f0642c	#070708	#101014	#070708	#101014	0	#0e0f45	#1f379c	#ffffff18	#ffffff18	side	#2f87d8	#ea6428	0
-lec	LEC	barlow	barlow_condensed	0	18	low	#1fd6bd	#ff7a2e	#1e7f80	#15606a	#b9551c	#a8481a	0.95	#0d1026	#070716	#3ad9c8b0	#ff9a5ab0	side	#17182e	#17182e	0
-lcs	LCS	barlow	barlow_condensed	0	18	low	#3d95d8	#cdb083	#030405	#08090b	#030405	#08090b	0	#0a0b0d	#000000	#3d95d8b0	#cdb083b0	side	#1c5f96	#b39a6e	0
-lcp	LCP	barlow	bebas_neue	1	17	low	#74a8e4	#f4602e	#17181a	#08090a	#17181a	#08090a	0	#1a1a1b	#0a0a0b	#74a8e490	#f4602e90	side	#4c82bf	#d9501f	0
-cblol	CBLOL	barlow_condensed	bebas_neue	0	23	low	#d4d6da	#ff6a14	#020202	#0a0a0a	#020202	#0a0a0a	0	#0c0c0c	#000000	#ffffffb0	#ff6a14b0	side	#7c7e82	#d9560c	0
-msi	MSI	barlow	barlow_condensed	1	17	low	#2f93f5	#e8323a	#1a1b1d	#0a0a0b	#1d1416	#0c0809	0	#2b2d31	#150d0f	#2f93f550	#e8323a50	side	#0b66be	#b8161d	1
-worlds	WORLDS	barlow	bebas_neue	1	17	low	#2e97f2	#e0353b	#0a0d1a	#0b1230	#0d0a14	#1c0a14	0	#07080c	#000000	#2e97f260	#e0353b60	side	#0b6fc6	#bb1a21	0
+lec	LEC	barlow	barlow_condensed	0	25	side	#1fd6bd	#ff7a2e	#1e7f80	#15606a	#b9551c	#a8481a	0.95	#0d1026	#070716	#3ad9c8b0	#ff9a5ab0	side	#17182e	#17182e	0
+lcs	LCS	barlow	barlow_condensed	0	25	side	#3d95d8	#cdb083	#030405	#08090b	#030405	#08090b	0	#0a0b0d	#000000	#3d95d8b0	#cdb083b0	side	#1c5f96	#b39a6e	0
+lcp	LCP	barlow	bebas_neue	1	25	side	#74a8e4	#f4602e	#17181a	#08090a	#17181a	#08090a	0	#1a1a1b	#0a0a0b	#74a8e490	#f4602e90	side	#4c82bf	#d9501f	0
+cblol	CBLOL	barlow_condensed	bebas_neue	0	32	side	#d4d6da	#ff6a14	#020202	#0a0a0a	#020202	#0a0a0a	0	#0c0c0c	#000000	#ffffffb0	#ff6a14b0	side	#7c7e82	#d9560c	0
+msi	MSI	barlow	barlow_condensed	1	25	side	#2f93f5	#e8323a	#1a1b1d	#0a0a0b	#1d1416	#0c0809	0	#2b2d31	#150d0f	#2f93f550	#e8323a50	side	#0b66be	#b8161d	1
+worlds	WORLDS	barlow	bebas_neue	1	25	side	#2e97f2	#e0353b	#0a0d1a	#0b1230	#0d0a14	#1c0a14	0	#07080c	#000000	#2e97f260	#e0353b60	side	#0b6fc6	#bb1a21	0
