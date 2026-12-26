@@ -3,8 +3,8 @@
 Ideia do autor (2026-12-26): a tela de escolha e banimento (ban/pick) do **Teamfight Manager 2** no estilo das transmissões
 de LoL, com o visual de cada liga, como o `../EsportsScoreboards` faz com a partida. Nome da pasta provisório.
 
-**Estado (2026-12-26, v0.11.0):** visto no jogo em vídeo até a v0.10.0 (visual Worlds, com e sem a fonte 8-bit): fontes, degradê, logo, nome em pé, artes nos bans, ban da vez
-mais claro, linha do turno, destaques, troca e etiqueta do Toolbox no topo do cartão. Falta ver: o cronômetro (nenhum draft com tempo até agora), os outros visuais, inclusive um do jogador. O que acontece vai para
+**Estado (2026-12-26, v0.11.1):** visto no jogo em vídeo até a v0.10.0 (visual Worlds, com e sem a fonte 8-bit): fontes, degradê, logo, nome em pé, artes nos bans, ban da vez
+mais claro, linha do turno, destaques, troca e etiqueta do Toolbox no topo do cartão. No save do autor (v0.11.0), o cronômetro foi lido ("30" no log), e a maestria quebrou os cartões: corrigido na v0.11.1, falta ver. Falta ver também o cronômetro na tela e os outros visuais. O que acontece vai para
 `%APPDATA%\TFM2EsportsDraft\mod.log` (`recusado` = propriedade que o jogo não aceitou; `posicoes` = onde cada nó ficou; `troca ... None` =
 campeão não identificado; `desenho` = tamanho e posição do desenho).
 View Plus e `bp_board` devem ficar desligados. Repositório (público): https://github.com/brunowl-dev/TFM2EsportsDraft
@@ -63,6 +63,8 @@ liberou rodar o `install.bat` quando for preciso.
 ## Código (`mod/tfm2_esports_draft/src/`)
 
 - **O jogo reescreve** a largura e o fundo dos cartões e a posição dos filtros: corrigir a cada quadro (`hold_slots`, `hold_list`).
+  Nos saves há a **maestria**, que as exibições não têm: com ela, o jogo também devolve nome, rota, campeões preferidos e "Mastery Bonus" ao
+  lugar do cartão de 300 px. Testar sempre num save, não só em exibição.
 - `board.rs`: cartões nossos atrás dos do jogo (transparentes), bans, placar, lista e animações (entrada, destaque da escolha, vez).
   Para esconder um nó do jogo, empurra 5000 px para fora.
 - `stage.rs`: palco como filho de `main.background`, para nunca cobrir botões e avisos.

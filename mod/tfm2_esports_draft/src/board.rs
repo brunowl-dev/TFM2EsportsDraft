@@ -596,17 +596,18 @@ pub fn style_slots(ctx: &mut StableClient<'_>, s: usize, slots: &[String]) {
             for node in ["bar", "position", "name"] {
                 set(ctx, &format!("{root}.{node}"), &format!("y: {AWAY}px;"));
             }
-            set(ctx, &format!("{root}.proficiency_top"), "x: 8px; y: 8px;");
         }
         for node in ["in_turn.turn_outline", "done.center", "done.proficiency_badge_title"] {
             set(ctx, &format!("{slot}.{node}"), &format!("y: {AWAY}px;"));
         }
-        set(ctx, &format!("{slot}.done.proficiency_badge"), "x: 122px; y: 8px;");
         set(ctx, &format!("{slot}.done.champion"), "x: 11px; y: 6px;");
         set(ctx, &format!("{slot}.draft_turn"), "x: 4px; y: 40px; width: 152px;");
         set(ctx, &format!("{slot}.draft_turn.text"), "width: 136px;");
     }
 }
+
+/// O bônus de maestria ("+0%") tem uns 60 px de largura: no meio do cartão.
+const BADGE_X: f32 = (CARD_W - 60.0) / 2.0;
 
 /// Fundo transparente do cartão do jogo.
 const CLEAR: &str = "btn: { color: #00000000; stroke: 1; back_color: #00000000; rounding: Uniform { rounding: 0; } }";
@@ -616,6 +617,19 @@ const CLEAR: &str = "btn: { color: #00000000; stroke: 1; back_color: #00000000; 
 pub fn hold_slots(ctx: &mut StableClient<'_>, slots: &[String]) {
     for slot in slots {
         ctx.ui_set_properties(slot, &format!("width: {CARD_W}px; {CLEAR}"));
+        // Com maestria (nos saves, não nas exibições), ele também devolve estes ao lugar do cartão de 300 px.
+        let Some(state) = ["wait", "in_turn", "done"].into_iter().find(|n| ctx.ui_visible(&format!("{slot}.{n}")) == Some(true)) else { continue };
+        for node in ["position", "name", "proficiency_badge_title"] {
+            if node != "proficiency_badge_title" || state == "done" {
+                ctx.ui_set_properties(&format!("{slot}.{state}.{node}"), &format!("y: {AWAY}px;"));
+            }
+        }
+        // Os campeões preferidos no topo, ou abaixo da etiqueta do Toolbox quando ela está lá (ver `hold_guess`).
+        let pill = theme::current().vertical && ctx.ui_visible(&format!("{slot}.{GUESS}")) == Some(true);
+        ctx.ui_set_properties(&format!("{slot}.{state}.proficiency_top"), &format!("x: 18px; y: {}px;", if pill { 40 } else { 8 }));
+        if state == "done" {
+            ctx.ui_set_properties(&format!("{slot}.done.proficiency_badge"), &format!("x: {BADGE_X}px; y: 42px;"));
+        }
     }
 }
 
