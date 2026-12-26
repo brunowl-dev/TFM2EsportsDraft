@@ -3,7 +3,7 @@
 Ideia do autor (2026-12-26): a tela de escolha e banimento (ban/pick) do **Teamfight Manager 2** no estilo das transmissões
 de LoL, com o visual de cada liga, como o `../EsportsScoreboards` faz com a partida. Nome da pasta provisório.
 
-**Estado (2026-12-26, v0.4.7): falta instalar (jogo aberto) e ver no jogo.** O vídeo da v0.4.6 confirmou as artes na troca dos dois lados e os
+**Estado (2026-12-26, v0.4.7): instalada, ainda não vista no jogo.** O vídeo da v0.4.6 confirmou as artes na troca dos dois lados e os
 botões dos outros mods no lugar; falta ver a troca depois de confirmada. A v0.4.7 acelera o destaque (o autor achou lento) e marca o
 cartão selecionado na troca. O que acontece vai para `%APPDATA%\TFM2EsportsDraft\mod.log` (`recusado` =
 propriedade que o jogo não aceitou; `posicoes` = onde cada nó ficou; `escolha ... sem par` = campeão não identificado).
