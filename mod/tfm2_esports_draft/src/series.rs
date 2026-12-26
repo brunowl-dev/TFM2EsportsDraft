@@ -1,14 +1,64 @@
-//! Vitórias de cada time na série em andamento, lidas do save. O jogo só mostra os quadrados, e a API não diz a cor deles.
+//! Vitórias de cada time na série em andamento. O jogo só mostra os quadrados, e a API não diz a cor deles: vale o placar
+//! da tela de resultado do mapa anterior, que aparece até nas exibições. Sem ele (jogo reaberto no meio da série), o save.
 
-use mod_api_stable::{RecordKindV1, StableClient};
+use std::sync::Mutex;
 
-use crate::log_line;
+use mod_api_stable::{ClientSceneKindV1, RecordKindV1, StableClient};
+
+use crate::{log_line, stage, SIDES};
+
+/// Placar da série na última tela de resultado: time e mapas vencidos, azul e vermelho.
+static RESULT: Mutex<Option<[(String, usize); 2]>> = Mutex::new(None);
+
+/// Chamar a cada quadro: guarda o placar enquanto a tela de resultado está aberta.
+pub fn watch_result(ctx: &StableClient<'_>) {
+    const HEADER: &str = "main.contents.header";
+    let mut result = RESULT.lock().unwrap_or_else(|e| e.into_inner());
+    // Fora das partidas: a série acabou ou foi abandonada, e o placar dela não vale para a próxima.
+    if result.is_some() && matches!(ctx.client_scene_kind(), Some(ClientSceneKindV1::Main | ClientSceneKindV1::InGame)) {
+        log_line("serie: placar esquecido, fora da partida");
+        *result = None;
+    }
+    if !ctx.ui_exists(&format!("{HEADER}.blue_set")) {
+        return;
+    }
+    let text = |node: String| ctx.ui_text(&format!("{HEADER}.{node}")).unwrap_or_default().trim().to_string();
+    let [blue, red] = SIDES.map(|side| Some((text(format!("{side}_team")), text(format!("{side}_set")).parse().ok()?)));
+    let now = blue.zip(red).map(|(b, r)| [b, r]);
+    if now.is_some() && *result != now {
+        log_line(&format!("serie: tela de resultado {now:?}"));
+        *result = now;
+    }
+}
+
+/// Vitórias de `teams` (esquerda e direita). `need` = quadrados na tela, um por vitória necessária.
+pub fn wins(ctx: &StableClient<'_>, teams: [usize; 2], need: usize) -> Option<[usize; 2]> {
+    let result = RESULT.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let seen = result.and_then(|[blue, red]| {
+        let ids = stage::teams(ctx, &[blue.0, red.0]);
+        from_result([(ids[0]?, blue.1), (ids[1]?, red.1)], teams, need)
+    });
+    seen.or_else(|| from_save(ctx, teams))
+}
+
+/// None = placar de outros times, ou de uma série que já acabou.
+fn from_result([blue, red]: [(usize, usize); 2], teams: [usize; 2], need: usize) -> Option<[usize; 2]> {
+    // Os times podem trocar de lado entre os mapas.
+    let wins = if [blue.0, red.0] == teams {
+        [blue.1, red.1]
+    } else if [red.0, blue.0] == teams {
+        [red.1, blue.1]
+    } else {
+        return None;
+    };
+    (wins[0].max(wins[1]) < need).then_some(wins)
+}
 
 /// Mapa já jogado: time azul, time vermelho e se o azul venceu.
 type Game = (usize, Option<usize>, bool);
 
 /// None = nenhuma série em andamento entre os dois (primeiro mapa), ou o save ainda não chegou.
-pub fn wins(ctx: &StableClient<'_>, teams: [usize; 2]) -> Option<[usize; 2]> {
+fn from_save(ctx: &StableClient<'_>, teams: [usize; 2]) -> Option<[usize; 2]> {
     for kind in [RecordKindV1::MatchNormal, RecordKindV1::MatchPractice] {
         for id in ctx.record_ids(kind).into_iter().rev() {
             let replays = ids(&ctx.record_get_json(kind, id, "replays").unwrap_or_default());
@@ -61,5 +111,15 @@ mod tests {
         assert_eq!(tally(1, [107, 44], &[(44, Some(107), true)]), None);
         assert_eq!(tally(2, [107, 44], &[(44, Some(3), true)]), None);
         assert_eq!(ids("[3340,3341]"), [3340, 3341]);
+    }
+
+    #[test]
+    fn result_screen_counts_after_the_teams_swap_sides() {
+        // Exibição da v0.12.1: a G2 (20) venceu como azul, e no 2º mapa a KC (21) está na esquerda.
+        let score = [(20, 1), (21, 0)];
+        assert_eq!(from_result(score, [21, 20], 2), Some([0, 1]));
+        assert_eq!(from_result(score, [20, 21], 2), Some([1, 0]));
+        assert_eq!(from_result(score, [20, 22], 2), None);
+        assert_eq!(from_result(score, [20, 21], 1), None);
     }
 }

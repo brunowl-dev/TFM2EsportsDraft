@@ -160,6 +160,7 @@ struct Client {
 impl StableExtension for Client {
     fn post_update(&self, ctx: &mut StableClient<'_>, _dt_micros: u64) {
         logos::watch(ctx);
+        series::watch_result(ctx);
         if !ctx.ui_exists(DRAFT) {
             return;
         }
@@ -218,7 +219,7 @@ impl StableExtension for Client {
             let names = SIDES.map(|side| ctx.ui_text(&format!("main.bottom.{side}_side.name")).unwrap_or_default());
             let teams = stage::teams(ctx, &names);
             if let [Some(a), Some(b)] = teams {
-                st.wins = series::wins(ctx, [a, b]);
+                st.wins = series::wins(ctx, [a, b], board::need_wins(ctx));
             }
             log_line(&format!("serie: times {teams:?} vitorias {:?} em {} ms", st.wins, start.elapsed().as_millis()));
         }

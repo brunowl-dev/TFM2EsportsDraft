@@ -3,7 +3,7 @@
 Ideia do autor (2026-12-26): a tela de escolha e banimento (ban/pick) do **Teamfight Manager 2** no estilo das transmissões
 de LoL, com o visual de cada liga, como o `../EsportsScoreboards` faz com a partida. Nome da pasta provisório.
 
-**Estado (2026-12-26, v0.12.1):** visto no jogo em vídeo até a v0.10.0 (visual Worlds, com e sem a fonte 8-bit): fontes, degradê, logo, nome em pé, artes nos bans, ban da vez
+**Estado (2026-12-26, v0.12.2):** visto no jogo em vídeo até a v0.10.0 (visual Worlds, com e sem a fonte 8-bit): fontes, degradê, logo, nome em pé, artes nos bans, ban da vez
 mais claro, linha do turno, destaques, troca e etiqueta do Toolbox no topo do cartão. No save do autor (v0.11.1, visual CBLOL): cronômetro e cartões com maestria certos. Falta ver, da v0.11.2: nome do campeão à esquerda nos vermelhos em pé e a arte seguindo a etiqueta do Toolbox na troca. Da v0.12.0: cores dos times (log: `logos` e `visual`) e vitórias da série na cor do time (log: `serie`), quadrados embaixo da sigla e rótulos de patch do Toolbox dentro do painel da habilidade. Faltam os outros visuais. O que acontece vai para
 `%APPDATA%\TFM2EsportsDraft\mod.log` (`recusado` = propriedade que o jogo não aceitou; `posicoes` = onde cada nó ficou; `troca ... None` =
 campeão não identificado; `desenho` = tamanho e posição do desenho).
@@ -75,7 +75,8 @@ liberou rodar o `install.bat` quando for preciso.
 - `board.rs`: cartões nossos atrás dos do jogo (transparentes), bans, placar, lista e animações (entrada, destaque da escolha, vez).
   Para esconder um nó do jogo, empurra 5000 px para fora.
 - `stage.rs`: palco como filho de `main.background`, para nunca cobrir botões e avisos.
-- `series.rs`: vitórias na série em andamento, achada no save pelos dois times (a API não lê a cor dos quadrados). Sem achar, ficam as cores do jogo.
+- `series.rs`: vitórias na série em andamento (a API não lê a cor dos quadrados): da tela de resultado do mapa anterior (`main.contents.header`), como no Scoreboards;
+  sem ela, do save. **As exibições não têm registro no save.** Sem achar, ficam as cores do jogo.
 - `hold_patch`: o Toolbox escreve as mudanças do patch para o painel largo do jogo; o caminho dos nós foi deduzido da DLL dele.
 - `players.rs`: bonecos sentados, montados com as peças do jogo e a aparência de cada jogador no save, em retângulos de cor.
 - `art.rs`: arte dos campeões. **Requisito do autor (2026-12-26)**: o cartão usa a arte que o jogador instalou ou a nativa, nunca uma

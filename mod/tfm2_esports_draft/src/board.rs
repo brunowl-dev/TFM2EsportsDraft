@@ -604,6 +604,12 @@ pub fn animate_line(ctx: &mut StableClient<'_>, line: &mut Option<(f32, f32)>, l
 /// Meio da sigla de cada time, a partir da borda da tela do lado dele.
 const TAG_X: f32 = 868.0;
 
+/// Vitórias necessárias na série: uma por quadrado.
+pub fn need_wins(ctx: &StableClient<'_>) -> usize {
+    let root = "main.bottom.blue_side.sets";
+    ctx.ui_child_names(root).iter().filter(|n| ctx.ui_visible(&format!("{root}.{n}")) == Some(true)).count()
+}
+
 /// Quadrados da série: no meio, embaixo da sigla, e as vitórias (`wins`) na cor do time, de fora para dentro. Sem
 /// `wins`, ficam as cores do jogo.
 pub fn hold_sets(ctx: &mut StableClient<'_>, wins: Option<[usize; 2]>) {
