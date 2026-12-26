@@ -35,6 +35,8 @@ const GRID: &str = "main.champions.contents";
 const OVERLAYS: [&str; 3] = ["main.swap", "main.fade", "main.phase_indicator"];
 /// Também é de tela cheia, mas dura o draft inteiro: esconde os botões, não o destaque das escolhas.
 const COACH: &str = "main.coach_delegation_indicator";
+/// Moldura que o jogo acende em volta da grade só na vez de quem joga.
+const MY_TURN: &str = "main.player_turn_highlight";
 
 /// true = palco; false = lista de campeões.
 static STAGE: AtomicBool = AtomicBool::new(false);
@@ -90,6 +92,7 @@ struct State {
     stage: Option<bool>,
     /// O mesmo para os botões; dentro, None = escondidos por um aviso.
     buttons: Option<Option<bool>>,
+    my_turn: bool,
     filled: bool,
     slots: [Vec<String>; 2],
     names: [Vec<String>; 2],
@@ -154,6 +157,15 @@ impl StableExtension for Client {
         let t = st.opened.map_or(0.0, |o| o.elapsed().as_secs_f32());
         if !st.swap && ctx.ui_visible("main.swap") == Some(true) {
             start_swap(ctx, st, t);
+        }
+        // O tempo corre: quando a vez chega, a lista volta. Só nesse instante, para o botão continuar valendo.
+        let my_turn = ctx.ui_visible(MY_TURN) == Some(true) && ctx.ui_visible(COACH) != Some(true);
+        if my_turn != st.my_turn {
+            st.my_turn = my_turn;
+            log_line(&format!("minha vez: {my_turn}"));
+            if my_turn {
+                STAGE.store(false, Ordering::Relaxed);
+            }
         }
         // Na troca, só a tela de troca.
         let stage = STAGE.load(Ordering::Relaxed) && !st.swap;
