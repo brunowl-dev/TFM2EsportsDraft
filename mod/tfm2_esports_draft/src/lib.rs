@@ -178,6 +178,9 @@ impl StableExtension for Client {
                 self.follow_swap(ctx, st, t);
                 if st.toolbox_log.is_some_and(|from| t - from > 6.0) {
                     st.toolbox_log = None;
+                    for node in board::toolbox_nodes(ctx, "main").iter().filter(|n| n.ends_with("adv_button")) {
+                        log_line(&format!("  botao do toolbox {node}: {:?}", ctx.ui_node_rect(node)));
+                    }
                     for slot in st.slots.iter().flatten() {
                         for node in board::toolbox_nodes(ctx, slot) {
                             log_line(&format!("  toolbox {node}: texto={:?} visivel={:?} rect={:?}", ctx.ui_text(&node), ctx.ui_visible(&node), ctx.ui_node_rect(&node)));
@@ -240,7 +243,8 @@ fn animate(ctx: &mut StableClient<'_>, st: &mut State, t: f32, stage: bool, cove
                 continue;
             }
         }
-        if since >= board::PLACE && !splash.placed {
+        // Já no começo: se um aviso esconder o destaque, o cartão não fica vazio.
+        if !splash.placed {
             splash.placed = true;
             board::set_art(ctx, s, i, &st.slots[s][i], Some(&splash.art));
         }

@@ -30,8 +30,8 @@ const HOLD: f32 = 1.4;
 const CLOSE: f32 = 0.55;
 /// Destaque de uma escolha: a arte abre sobre os cinco cartões, fica, e se dissolve de volta no dela.
 pub const SPLASH: f32 = OPEN + HOLD + CLOSE;
-/// Quando a arte do cartão tem de estar pronta, por baixo da que vai se dissolver.
-pub const PLACE: f32 = OPEN + HOLD;
+/// Quando a arte aberta começa a se dissolver.
+const PLACE: f32 = OPEN + HOLD;
 /// Depois da escolha, o jogo mostra uma cartinha no centro e a leva até o cartão. O destaque abre quando ela
 /// pousa (medido em vídeo).
 pub const LAND: f32 = 1.0;
