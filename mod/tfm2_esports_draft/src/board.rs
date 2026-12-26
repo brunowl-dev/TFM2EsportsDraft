@@ -267,6 +267,7 @@ fn board_source() -> String {
     }
     src += &format!(
         r##"#rule:color {{ x: 830px; y: 204px; width: 260px; height: 1px; color: #ffffff30; ignore_event: true; }}
+#clock:label {{ @"asset/base/style/main#bold_label"; {title} x: 926px; y: 136px; width: 68px; height: 44px; size: 32; color: {GOLD}; align_x: Center; align_y: Center; text: ""; visible: false; ignore_event: true; }}
 #step:label {{ @"asset/base/style/main#bold_label"; {title} x: 840px; y: 208px; width: 240px; height: 30px; size: {}; color: {TEXT}; align_x: Center; align_y: Center; text: ""; ignore_event: true; }} }}"##,
         th.px(20, 16),
         title = font(th.title),
@@ -292,7 +293,7 @@ pub fn build(ctx: &mut StableClient<'_>) {
     let label = format!("color: {TEXT}; align_x: Center; align_y: Center; {}", th.small(16));
     set(ctx, "main.bottom.matchup", &format!("y: 8px; width: 310px; height: 30px; {label}"));
     // A logo da liga ocupa o lugar das espadas, e o "Bo1" desce para o meio das siglas.
-    let (vs, need_win) = if theme::logo().is_none() { (70.0, 98.0) } else { (AWAY, 148.0) };
+    let (vs, need_win) = if theme::logo().is_none() { (70.0, 98.0) } else { (AWAY, NEED_WIN) };
     set(ctx, "main.bottom.vs", &format!("y: {vs}px;"));
     set(ctx, "main.bottom.need_win", &format!("y: {need_win}px; {label}"));
     for (s, side) in SIDES.iter().enumerate() {
@@ -385,11 +386,14 @@ pub fn hold_buttons(ctx: &mut StableClient<'_>, swap: bool) {
 
 /// Palpite do Toolbox no cartão do adversário: a porcentagem sai de cima do nome e, se já mostramos a nossa
 /// arte (`art`), o desenho dele sai da frente. A etiqueta já diz o campeão: o nosso nome dá lugar a ela.
-pub fn hold_guess(ctx: &mut StableClient<'_>, s: usize, i: usize, slot: &str, art: bool) {
+pub fn hold_guess(ctx: &mut StableClient<'_>, s: usize, i: usize, slot: &str, art: bool, swap: bool) {
     let root = format!("{slot}.{GUESS}");
     let exists = ctx.ui_exists(&root);
     let labelled = exists && [&root, &format!("{root}.pill")].iter().all(|n| ctx.ui_visible(n) == Some(true));
-    ctx.ui_set_visible(&format!("{}.champ", card(s, i)), !labelled);
+    // Nas escolhas a etiqueta diz a rota; só na troca ela repete o nome do campeão.
+    if swap {
+        ctx.ui_set_visible(&format!("{}.champ", card(s, i)), !labelled);
+    }
     if !exists {
         return;
     }
@@ -508,6 +512,36 @@ pub fn time_left(ctx: &StableClient<'_>) -> Option<f32> {
         return None;
     }
     ctx.ui_node_rect(TIMER).map(|r| (r.2 / TIMER_W).clamp(0.0, 1.0))
+}
+
+/// "Bo1" entre as siglas, nos visuais com logo.
+const NEED_WIN: f32 = 148.0;
+
+/// Texto do cronômetro do jogo (": 30"), o do turno ou o de confirmar a escolha. None = sem tempo correndo.
+pub fn clock(ctx: &StableClient<'_>) -> Option<String> {
+    let on = |n: &&str| ctx.ui_visible(n) == Some(true);
+    let root = ["main.timer_area", "main.header.pending_pick.timer"].into_iter().find(on)?;
+    clock_text(&ctx.ui_text(&format!("{root}.timer_text"))?)
+}
+
+fn clock_text(raw: &str) -> Option<String> {
+    let t = raw.trim_matches([':', ' ']);
+    let t = t.strip_prefix("00:").or(t.strip_prefix("0:")).unwrap_or(t);
+    (!t.is_empty() && t.len() <= 5 && t.chars().all(|c| c.is_ascii_digit() || c == ':')).then(|| t.to_string())
+}
+
+/// Cronômetro entre as siglas dos times, dourado para não parecer parte delas. Nos visuais com logo, o "Bo1" desce para dar lugar a ele.
+pub fn set_clock(ctx: &mut StableClient<'_>, text: Option<&str>) {
+    let (th, path) = (theme::current(), format!("{BOARD}.clock"));
+    if let Some(t) = text {
+        let size = if t.len() <= 2 { th.px(38, 24) } else { th.px(22, 16) };
+        set(ctx, &path, &format!("size: {size};"));
+        ctx.ui_set_text(&path, t);
+    }
+    ctx.ui_set_visible(&path, text.is_some());
+    if theme::logo().is_some() {
+        set(ctx, "main.bottom.need_win", &format!("y: {}px;", if text.is_some() { 180.0 } else { NEED_WIN }));
+    }
 }
 
 /// Linha sobre os cartões, na cor do lado da vez. Com tempo correndo, ela se fecha no centro; sem, fica sobre o lado
@@ -1122,6 +1156,13 @@ mod tests {
     fn line_covers_the_side_or_closes_in_the_middle() {
         assert_eq!((line_target(None, 0), line_target(None, 1)), ((0.0, 960.0), (960.0, 960.0)));
         assert_eq!((line_target(Some(1.0), 0), line_target(Some(0.0), 1)), ((0.0, 1920.0), (960.0, 0.0)));
+    }
+
+    #[test]
+    fn clock_shows_only_the_time() {
+        let t = |raw| clock_text(raw);
+        assert_eq!((t(": 30").as_deref(), t("00:09").as_deref(), t("1:05").as_deref()), (Some("30"), Some("09"), Some("1:05")));
+        assert_eq!((t(""), t(": "), t("#asset/base/text/ui?x")), (None, None, None));
     }
 
     #[test]

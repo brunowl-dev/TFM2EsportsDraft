@@ -119,6 +119,8 @@ struct State {
     line: Option<(f32, f32)>,
     /// O tempo do turno já apareceu: só para o log.
     timed: bool,
+    /// Cronômetro na tela: ver `board::clock`.
+    clock: Option<String>,
     /// Campeões banidos na última olhada; None = ainda não olhou.
     bans: Option<Vec<String>>,
     /// Destaques de cada lado, na ordem: o primeiro está em andamento.
@@ -233,10 +235,10 @@ impl StableExtension for Client {
                     board::animate_selected(ctx, s, i, t - since);
                 }
             }
-            for (s, slots) in st.slots.iter().enumerate() {
-                for (i, (slot, champ)) in slots.iter().zip(&st.champs[s]).take(5).enumerate() {
-                    board::hold_guess(ctx, s, i, slot, champ.as_ref().is_some_and(|c| self.art_of(c).is_some()));
-                }
+        }
+        for (s, slots) in st.slots.iter().enumerate() {
+            for (i, (slot, champ)) in slots.iter().zip(&st.champs[s]).take(5).enumerate() {
+                board::hold_guess(ctx, s, i, slot, champ.as_ref().is_some_and(|c| self.art_of(c).is_some()), st.swap);
             }
         }
         for slots in &st.slots {
@@ -272,6 +274,14 @@ fn animate(ctx: &mut StableClient<'_>, st: &mut State, t: f32, stage: bool, cove
     if left.is_some() != st.timed {
         st.timed = left.is_some();
         log_line(&format!("tempo do turno: {left:?}"));
+    }
+    let clock = board::clock(ctx);
+    if clock != st.clock {
+        if clock.is_none() || st.clock.is_none() {
+            log_line(&format!("cronometro: {clock:?}"));
+        }
+        board::set_clock(ctx, clock.as_deref());
+        st.clock = clock;
     }
     board::animate_line(ctx, &mut st.line, left, st.active, t - st.last);
     for s in 0..2 {
