@@ -15,7 +15,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use mod_api_stable::{
-    declare_stable_mod, StableClient, StableExtension, StableHost, StableMod, UiEventKindV1,
+    declare_stable_mod, RecordKindV1, StableClient, StableExtension, StableHost, StableMod, UiEventKindV1,
 };
 
 const MOD_ID: &str = "tfm2_esports_draft";
@@ -122,6 +122,12 @@ struct State {
     lost: [bool; 2],
     /// Seleção que terminou em um deles, desde quando: se nada mudar de tamanho, podem ter trocado entre si.
     doubt: [Option<(usize, f32)>; 2],
+    /// Busca do nome no log, quando sobram dois do mesmo tamanho: 0 = não fez, 1 = fez, 2 = conferiu.
+    probe: u8,
+    /// O time escondeu a ordem inteira ("?"): é o adversário.
+    veiled: [bool; 2],
+    refreshed_probe: Option<Instant>,
+    probe_waited: bool,
     swap_rows: usize,
     /// Quantos registros de posição já foram para o log nesta tela.
     dumps: u32,
@@ -190,6 +196,15 @@ impl StableExtension for Client {
         }
         if due(&mut st.refreshed, REFRESH) {
             self.refresh(ctx, st, stage);
+        }
+        if st.probe == 1 && due(&mut st.refreshed_probe, REFRESH) {
+            // O primeiro `due` passa na hora: a conferência fica para o seguinte, com o layout já refeito.
+            if st.probe_waited {
+                st.probe = 2;
+                log_line("busca, depois de `auto`:");
+                log_icons(ctx, st);
+            }
+            st.probe_waited = true;
         }
         if due(&mut st.checked, if st.swap { CHECK_SWAP } else { CHECK }) {
             if st.swap {
@@ -474,6 +489,10 @@ impl Client {
 
     /// Na troca, os campeões mudam de cartão, e a API não diz qual foi para onde.
     fn follow_swap(&self, ctx: &mut StableClient<'_>, st: &mut State, t: f32) {
+        // A busca mexe no tamanho dos desenhos: nada mais a seguir por ele.
+        if st.probe > 0 {
+            return;
+        }
         for s in 0..2 {
             // O jogo esconde a ordem do adversário ("?") até ele confirmar.
             let guesses: Vec<_> = st.slots[s].iter().map(|slot| {
@@ -482,7 +501,7 @@ impl Client {
             // Guardado: se os palpites sumirem, os cartões não voltam atrás.
             let expected = arrange(&st.order[s], &guesses);
             st.order[s] = expected.clone();
-            let mut moved = 0;
+            let (mut moved, mut veiled) = (0, 0);
             for i in 0..st.slots[s].len().min(5) {
                 let Some(size) = board::icon_size(ctx, &st.slots[s][i]) else { continue };
                 // O jogo estreita o desenho enquanto vira o cartão: espera parar.
@@ -491,6 +510,7 @@ impl Client {
                 }
                 let hidden = !st.sizes[s].iter().any(|(_, k)| same_size(*k, size));
                 st.lost[s] |= hidden;
+                veiled += usize::from(hidden);
                 let champ = if hidden { expected.get(i).cloned().flatten() } else { champ_at(&st.sizes[s], &st.champs[s], i, size, st.lost[s]) };
                 if champ == st.champs[s][i] {
                     continue;
@@ -505,6 +525,13 @@ impl Client {
                 if st.doubt[s].is_some_and(|(k, _)| k == i) {
                     st.doubt[s] = None;
                 }
+            }
+            st.veiled[s] |= veiled == 5;
+            // Só depois de todos os cartões pararem.
+            let twins = st.champs[s].iter().filter(|c| c.is_none()).count() == 2 && st.champs[s].len() == 5;
+            if st.probe == 0 && moved == 0 && twins && st.veiled[s] {
+                st.probe = 1;
+                find_names(ctx, st, s);
             }
             // Mais de dois de uma vez = o técnico arrumou o time. Um segundo parado = trocaram entre si, ou desistiu.
             st.lost[s] |= moved > 2 || st.doubt[s].is_some_and(|(_, since)| t - since > 1.0);
@@ -576,6 +603,61 @@ fn champ_by_guess(sizes: &[(String, (f32, f32))], text: &str, size: (f32, f32)) 
     let id = text.trim().to_lowercase().replace([' ', '-'], "_");
     let named = sizes.iter().find(|(c, _)| c.to_lowercase() == id).map(|(c, _)| c.clone());
     named.or_else(|| champ_by_size(sizes, size))
+}
+
+/// Retângulos dos desenhos dos dois times: do nó e do conteúdo.
+fn log_icons(ctx: &StableClient<'_>, st: &State) {
+    for slot in st.slots.iter().flatten() {
+        let icon = format!("{slot}.done.champion.icon");
+        log_line(&format!("  {icon}: {:?} conteudo={:?}", ctx.ui_node_rect(&icon), ctx.ui_contents_rect(&icon)));
+    }
+}
+
+/// Todo texto que houver dentro de um nó.
+fn log_texts(ctx: &StableClient<'_>, node: &str) {
+    if let Some(text) = ctx.ui_text(node).filter(|t| !t.trim().is_empty()) {
+        log_line(&format!("  {node} [{:?}]: {text:?}", ctx.ui_visible(node)));
+    }
+    for child in ctx.ui_child_names(node) {
+        log_texts(ctx, &format!("{node}.{child}"));
+    }
+}
+
+/// Trechos de `doc` em volta de cada vez que `name` aparece.
+fn mentions(doc: &str, name: &str) -> Vec<String> {
+    let chars = |s: &str, n: usize| s.chars().take(n).collect::<String>();
+    doc.match_indices(name).take(3).map(|(at, _)| {
+        let before: String = doc[..at].chars().rev().take(160).collect::<Vec<_>>().into_iter().rev().collect();
+        before + &chars(&doc[at..], 160)
+    }).collect()
+}
+
+/// Procura, só lendo, onde o jogo diz qual campeão ficou com quem: textos da tela e registros da partida.
+/// Também testa se o desenho com tamanho automático fica do tamanho da folha, que é de cada campeão.
+fn find_names(ctx: &mut StableClient<'_>, st: &State, s: usize) {
+    let missing: Vec<String> = st.sizes[s].iter().map(|(c, _)| c.clone()).filter(|c| !st.champs[s].contains(&Some(c.clone()))).collect();
+    log_line(&format!("busca do nome: {missing:?}"));
+    for slot in &st.slots[s] {
+        log_texts(ctx, slot);
+    }
+    log_texts(ctx, &format!("main.swap.{}_table", SIDES[s]));
+    use RecordKindV1::*;
+    for kind in [Match, MatchPractice, MatchNormal, MatchReplay, SoloRankMatch, MatchSoloRank] {
+        let ids = ctx.record_ids(kind);
+        log_line(&format!("  registros {kind:?}: {} {:?}", ids.len(), ids.last()));
+        let Some(doc) = ids.iter().max().and_then(|&id| ctx.record_get_json(kind, id, "")) else { continue };
+        log_line(&format!("    {} letras: {}", doc.len(), doc.chars().take(300).collect::<String>()));
+        for name in &missing {
+            for text in mentions(&doc, name) {
+                log_line(&format!("    {name}: {text}"));
+            }
+        }
+    }
+    log_icons(ctx, st);
+    for (slot, _) in st.slots[s].iter().zip(&st.champs[s]).filter(|(_, c)| c.is_some()) {
+        let ok = ctx.ui_set_properties(&format!("{slot}.done.champion.icon"), "width: auto; height: auto;");
+        log_line(&format!("  auto {slot}: {ok}"));
+    }
 }
 
 /// Posições reais, para conferir o layout pelo log.
@@ -658,6 +740,15 @@ mod tests {
         // Palpites que somem não desfazem o que já foi arrumado.
         let arranged = arrange(&order, &some(&["c", "", ""]));
         assert_eq!(arrange(&arranged, &some(&["", "", ""])), arranged);
+    }
+
+    #[test]
+    fn mentions_are_cut_around_the_name() {
+        let doc = format!("{}\"nightmare\":ç{}", "á".repeat(300), "x".repeat(300));
+        let found = mentions(&doc, "nightmare");
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].chars().count(), 320);
+        assert!(mentions(&doc, "ice_mage").is_empty());
     }
 
     #[test]
