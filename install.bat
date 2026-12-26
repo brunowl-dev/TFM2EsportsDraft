@@ -11,9 +11,9 @@ if not exist "%GAME%\TeamfightManager2.exe" (
 set PATH=%USERPROFILE%\.cargo\bin;%PATH%
 cd /d "%~dp0"
 
-rem Aberto, ele trava a DLL e a instalacao pararia no meio.
-tasklist | findstr /i "TeamfightManager2.exe" >nul && (
-  echo Feche o jogo e rode de novo.
+rem Abertos, eles travam os arquivos e a instalacao pararia no meio.
+tasklist | findstr /i "TeamfightManager2.exe TFM2DraftPicker.exe" >nul && (
+  echo Feche o jogo e o seletor de visual e rode de novo.
   exit /b 1
 )
 
@@ -30,10 +30,15 @@ cargo test --quiet || (popd & exit /b 1)
 cargo build --release || (popd & exit /b 1)
 popd
 
+call editor\build.bat || exit /b 1
+
 set DEST=%GAME%\mods\tfm2_esports_draft
 if not exist "%DEST%" mkdir "%DEST%"
 copy /y "mod\tfm2_esports_draft\target\release\tfm2_esports_draft.dll" "%DEST%\" >nul || exit /b 1
 copy /y "mod\tfm2_esports_draft\mod.mod_info" "%DEST%\" >nul || exit /b 1
 copy /y "mod\tfm2_esports_draft\mod.override_info" "%DEST%\" >nul || exit /b 1
 xcopy /i /q /y "mod\tfm2_esports_draft\champions" "%DEST%\champions" >nul || exit /b 1
+copy /y "mod\tfm2_esports_draft\TFM2DraftPicker.exe" "%DEST%\" >nul || exit /b 1
+xcopy /e /i /q /y "mod\tfm2_esports_draft\font" "%DEST%\font" >nul || exit /b 1
+xcopy /i /q /y "mod\tfm2_esports_draft\ui" "%DEST%\ui" >nul || exit /b 1
 echo Instalado em "%DEST%".

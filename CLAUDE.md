@@ -3,8 +3,8 @@
 Ideia do autor (2026-12-26): a tela de escolha e banimento (ban/pick) do **Teamfight Manager 2** no estilo das transmissões
 de LoL, com o visual de cada liga, como o `../EsportsScoreboards` faz com a partida. Nome da pasta provisório.
 
-**Estado (2026-12-26, v0.6.0):** bans, escolhas, destaque junto com a cartinha e troca funcionam no jogo (vídeos até a v0.5.5). Falta
-confirmar: os tamanhos únicos (ver "Tamanhos únicos"). O que acontece vai para
+**Estado (2026-12-26, v0.7.0):** bans, escolhas, destaque, troca e tamanhos únicos confirmados no jogo até a v0.6.0. A v0.7.0 trouxe os 9
+visuais, as fontes e o seletor: **falta ver no jogo** (degradê, fontes, riscos dos bans, linha do tempo). O que acontece vai para
 `%APPDATA%\TFM2EsportsDraft\mod.log` (`recusado` = propriedade que o jogo não aceitou; `posicoes` = onde cada nó ficou; `troca ... None` =
 campeão não identificado; `desenho` = tamanho e posição do desenho).
 View Plus e `bp_board` devem ficar desligados. Repositório (público): https://github.com/brunowl-dev/TFM2EsportsDraft
@@ -29,6 +29,21 @@ liberou rodar o `install.bat` quando for preciso.
 - **Em cima, trocável** por botão: lista de campeões ou palco. Na troca, a tabela do jogo, encolhida para 760 px.
 - O palco termina em y=810: cabe inteiro, em tamanho real, só sem a plateia.
 - Lista: grade em x=10 com o tamanho original, atributos embaixo e habilidades empilhadas à direita.
+
+## Visuais e seletor (v0.7.0)
+
+- `src/themes.tsv`: uma linha por visual, usada pela DLL (`theme.rs`) e pelo exe. O primeiro (`broadcast`) é o padrão, desenho nosso.
+- `editor/TFM2DraftPicker.cs` (C# 5, WinForms, `build.bat`): grava `theme=<id>` em `%APPDATA%\TFM2EsportsDraft\config.ini`. O mod lê a cada
+  draft novo; trocar com a tela aberta exigiria remover nós com imagem de mod.
+- Fontes em `font/` (licença OFL, sem alterações): Barlow, Barlow Condensed, Bebas Neue, Encode Sans Expanded (LCK). **O autor não quer
+  fonte serifada** ("muito Times New Roman"), nem na LPL.
+- `ui/slash.png` e `ui/stripes.png`: nossos, de `tools/make_images.py`.
+- Degradê do jogo: `gradient_top` e `gradient_bottom` em nó `color`. Não há rotação de texto: o nome em pé (todas menos LCK e LPL)
+  exigiria uma fonte com as letras giradas, uma label por letra. Não feito.
+- `dr_board` cobre o que o jogo tem em `main.bottom`: fundo atrás dos bans vai em `main.background` (`dr_strip_<lado>`).
+- A tag no nome ("T1 Faker") vem do mod EsportsNames, do autor. `team_tag` só a separa se os cinco nomes começam igual; sem ela, o placar
+  mostra o nome do time.
+- Linha do tempo: largura de `main.timer_area.timer_bar_bg.timer_bar` sobre 220.
 
 ## Código (`mod/tfm2_esports_draft/src/`)
 

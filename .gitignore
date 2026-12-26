@@ -9,3 +9,5 @@ mod/tfm2_esports_draft/src/players.txt
 # medidas dos desenhos, geradas do jogo por tools/unique_sizes.py
 mod/tfm2_esports_draft/champions/
 mod/tfm2_esports_draft/mod.override_info
+# seletor, compilado por editor/build.bat
+mod/tfm2_esports_draft/TFM2DraftPicker.exe

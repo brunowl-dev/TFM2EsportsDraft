@@ -1,12 +1,13 @@
 //! TFM2 Esports Draft: tela de escolha e banimento no estilo das transmissões de LoL.
 //!
 //! `board` cuida dos cartões e da lista de campeões; `stage`, do palco; `players`, dos bonecos; `art`, das
-//! artes instaladas; aqui fica o ciclo da tela. O que acontece vai para %APPDATA%\TFM2EsportsDraft\mod.log.
+//! artes instaladas; `theme`, dos visuais; aqui fica o ciclo da tela. O que acontece vai para %APPDATA%\TFM2EsportsDraft\mod.log.
 
 mod art;
 mod board;
 mod players;
 mod stage;
+mod theme;
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -54,8 +55,12 @@ fn init(_host: &StableHost) -> StableMod {
 
 declare_stable_mod!(init);
 
+fn data_dir() -> PathBuf {
+    std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default().join("TFM2EsportsDraft")
+}
+
 fn log_line(msg: &str) {
-    let dir = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default().join("TFM2EsportsDraft");
+    let dir = data_dir();
     let _ = std::fs::create_dir_all(&dir);
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("mod.log")) {
         let _ = writeln!(f, "{msg}");
@@ -107,6 +112,10 @@ struct State {
     /// Lado da vez e cartões que escolhem agora.
     active: Option<usize>,
     turn: [Vec<bool>; 2],
+    /// Posição na tela do quadrado de ban da vez.
+    ban_turn: Option<f32>,
+    /// O tempo do turno já apareceu: só para o log.
+    timed: bool,
     /// Campeões banidos na última olhada; None = ainda não olhou.
     bans: Option<Vec<String>>,
     /// Destaques de cada lado, na ordem: o primeiro está em andamento.
@@ -156,6 +165,7 @@ impl StableExtension for Client {
                 return;
             }
             log_line("---- draft novo");
+            theme::load();
             stage::spawn(ctx);
             if !ctx.ui_exists(MARKER) {
                 return;
@@ -255,6 +265,12 @@ fn animate(ctx: &mut StableClient<'_>, st: &mut State, t: f32, stage: bool, cove
         stage::animate(ctx, t, st.last);
     }
     board::animate_turn(ctx, t, st.active, &st.turn);
+    let left = board::time_left(ctx).filter(|_| !st.swap);
+    if left.is_some() != st.timed {
+        st.timed = left.is_some();
+        log_line(&format!("tempo do turno: {left:?}"));
+    }
+    board::animate_timer(ctx, left, st.active);
     for s in 0..2 {
         // Um por vez: o seguinte, ao começar, encerra o que estava em andamento.
         while st.splash[s].get(1).is_some_and(|next| t >= next.start) {
@@ -331,14 +347,13 @@ fn spawn_buttons(ctx: &mut StableClient<'_>) {
 fn update_turn(ctx: &mut StableClient<'_>, st: &mut State) {
     let on = |path: String| ctx.ui_visible(&path) == Some(true);
     let turn = [0, 1].map(|s| st.slots[s].iter().map(|n| on(format!("{n}.in_turn"))).collect::<Vec<_>>());
-    let active = (0..2).find(|&s| {
-        let bans = format!("main.bottom.{}_side.bans", SIDES[s]);
-        turn[s].contains(&true)
-            || ctx.ui_child_names(&bans).iter().any(|b| on(format!("{bans}.{b}")) && on(format!("{bans}.{b}.in_turn")))
-    });
-    if active != st.active || turn != st.turn {
-        board::set_turn(ctx, active, &turn);
-        (st.active, st.turn) = (active, turn);
+    let bans = [0, 1].map(|s| board::ban_turn(ctx, s));
+    let active = (0..2).find(|&s| turn[s].contains(&true) || bans[s].is_some());
+    // Durante a entrada os bans ainda estão andando.
+    let ban = active.and_then(|s| bans[s]).filter(|_| st.intro_done);
+    if active != st.active || turn != st.turn || ban != st.ban_turn {
+        board::set_turn(ctx, active, &turn, ban);
+        (st.active, st.turn, st.ban_turn) = (active, turn, ban);
     }
 }
 
@@ -353,8 +368,8 @@ fn phase(step: &str) -> &'static str {
 
 fn start_swap(ctx: &mut StableClient<'_>, st: &mut State, t: f32) {
     st.swap = true;
-    board::set_turn(ctx, None, &[vec![false; 5], vec![false; 5]]);
-    (st.active, st.turn, st.dumps) = (None, Default::default(), 0);
+    board::set_turn(ctx, None, &[vec![false; 5], vec![false; 5]], None);
+    (st.active, st.turn, st.ban_turn, st.dumps) = (None, Default::default(), None, 0);
     for s in 0..2 {
         while !st.splash[s].is_empty() {
             finish_splash(ctx, st, s, t);
@@ -368,7 +383,7 @@ fn start_swap(ctx: &mut StableClient<'_>, st: &mut State, t: f32) {
 impl Client {
     fn refresh(&self, ctx: &mut StableClient<'_>, st: &mut State, stage: bool) {
         board::place_list(ctx, stage);
-        board::fit_red_bans(ctx);
+        board::fit_bans(ctx, st.intro_done);
         let step = if st.swap { "swap".into() } else { ctx.ui_text("main.header.step").unwrap_or_default() };
         if step != st.step {
             log_line(&format!("fase: {step:?}"));
@@ -386,12 +401,16 @@ impl Client {
                 st.champs[s] = vec![None; slots.len()];
                 st.slots[s] = slots;
             }
-            for i in 0..st.slots[s].len().min(5) {
-                let name = ctx.ui_text(&format!("{}.wait.name", st.slots[s][i])).unwrap_or_default();
-                if name != st.names[s][i] {
-                    board::set_name(ctx, s, i, name.trim());
-                    st.names[s][i] = name;
+            let names: Vec<String> = st.slots[s].iter().take(5).map(|n| ctx.ui_text(&format!("{n}.wait.name")).unwrap_or_default().trim().to_string()).collect();
+            if names != st.names[s] {
+                let tag = board::team_tag(&names);
+                for (i, name) in names.iter().enumerate() {
+                    let short = tag.and_then(|t| name.strip_prefix(t)).map_or(name.as_str(), str::trim);
+                    board::set_name(ctx, s, i, short);
                 }
+                let team = ctx.ui_text(&format!("main.bottom.{side}_side.name")).unwrap_or_default();
+                board::set_tag(ctx, s, tag.unwrap_or(team.trim()));
+                st.names[s] = names;
             }
         }
         if !st.filled {
