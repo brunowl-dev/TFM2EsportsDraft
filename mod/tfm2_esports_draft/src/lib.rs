@@ -122,7 +122,7 @@ struct State {
     lost: [bool; 2],
     /// Seleção que terminou em um deles, desde quando: se nada mudar de tamanho, podem ter trocado entre si.
     doubt: [Option<(usize, f32)>; 2],
-    /// Busca do nome no log, quando sobram dois do mesmo tamanho: 0 = não fez, 1 = fez, 2 = conferiu.
+    /// Busca do nome no log, quando o adversário mostra a ordem: 0 = não fez, 1 = fez, 2 = conferiu.
     probe: u8,
     /// O time escondeu a ordem inteira ("?"): é o adversário.
     veiled: [bool; 2],
@@ -501,7 +501,7 @@ impl Client {
             // Guardado: se os palpites sumirem, os cartões não voltam atrás.
             let expected = arrange(&st.order[s], &guesses);
             st.order[s] = expected.clone();
-            let (mut moved, mut veiled) = (0, 0);
+            let (mut moved, mut veiled, mut known) = (0, 0, 0);
             for i in 0..st.slots[s].len().min(5) {
                 let Some(size) = board::icon_size(ctx, &st.slots[s][i]) else { continue };
                 // O jogo estreita o desenho enquanto vira o cartão: espera parar.
@@ -511,6 +511,7 @@ impl Client {
                 let hidden = !st.sizes[s].iter().any(|(_, k)| same_size(*k, size));
                 st.lost[s] |= hidden;
                 veiled += usize::from(hidden);
+                known += usize::from(!hidden);
                 let champ = if hidden { expected.get(i).cloned().flatten() } else { champ_at(&st.sizes[s], &st.champs[s], i, size, st.lost[s]) };
                 if champ == st.champs[s][i] {
                     continue;
@@ -528,8 +529,7 @@ impl Client {
             }
             st.veiled[s] |= veiled == 5;
             // Só depois de todos os cartões pararem.
-            let twins = st.champs[s].iter().filter(|c| c.is_none()).count() == 2 && st.champs[s].len() == 5;
-            if st.probe == 0 && moved == 0 && twins && st.veiled[s] {
+            if st.probe == 0 && moved == 0 && known == 5 && st.veiled[s] {
                 st.probe = 1;
                 find_names(ctx, st, s);
             }
@@ -635,8 +635,7 @@ fn mentions(doc: &str, name: &str) -> Vec<String> {
 /// Procura, só lendo, onde o jogo diz qual campeão ficou com quem: textos da tela e registros da partida.
 /// Também testa se o desenho com tamanho automático fica do tamanho da folha, que é de cada campeão.
 fn find_names(ctx: &mut StableClient<'_>, st: &State, s: usize) {
-    let missing: Vec<String> = st.sizes[s].iter().map(|(c, _)| c.clone()).filter(|c| !st.champs[s].contains(&Some(c.clone()))).collect();
-    log_line(&format!("busca do nome: {missing:?}"));
+    log_line(&format!("busca do nome: {:?}", st.champs[s]));
     for slot in &st.slots[s] {
         log_texts(ctx, slot);
     }
@@ -647,7 +646,7 @@ fn find_names(ctx: &mut StableClient<'_>, st: &State, s: usize) {
         log_line(&format!("  registros {kind:?}: {} {:?}", ids.len(), ids.last()));
         let Some(doc) = ids.iter().max().and_then(|&id| ctx.record_get_json(kind, id, "")) else { continue };
         log_line(&format!("    {} letras: {}", doc.len(), doc.chars().take(300).collect::<String>()));
-        for name in &missing {
+        for (name, _) in &st.sizes[s] {
             for text in mentions(&doc, name) {
                 log_line(&format!("    {name}: {text}"));
             }
