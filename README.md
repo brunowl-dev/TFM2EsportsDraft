@@ -16,3 +16,5 @@ Precisa do jogo (0.8.0), de Rust e de Python, no Windows.
 3. Ligue o mod na lista do jogo. Deixe desligados outros mods que trocam a tela de draft.
 
 Fontes: Barlow, Bebas Neue e Encode Sans, sob a licença OFL (textos em `mod/tfm2_esports_draft/font`).
+
+Mod de fã, sem vínculo com a Riot Games, a Team Samoyed ou as ligas. Os nomes e logos dos campeonatos pertencem aos seus donos.

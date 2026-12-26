@@ -199,13 +199,17 @@ fn board_source() -> String {
         src += &format!(
             r##"#line_{side}:color {{ x: {x}px; y: -3px; width: {ROW_W}px; height: 3px; color: {c}60; ignore_event: true; }}
 #glint_{side}:color {{ x: {x}px; y: -3px; width: 140px; height: 3px; color: #ffffffff; visible: false; ignore_event: true; }}
-#tag_{side}:label {{ @"asset/base/style/main#bold_label"; {title} x: {tx}px; y: 128px; width: 154px; height: 44px; size: 36; color: #ffffffff; align_x: Center; align_y: Center; text: ""; ignore_event: true; }}
+#tag_{side}:label {{ @"asset/base/style/main#bold_label"; {title} x: {tx}px; y: 136px; width: 116px; height: 44px; size: 36; color: #ffffffff; align_x: Center; align_y: Center; text: ""; ignore_event: true; }}
 #arrow_{side}:label {{ @"asset/base/style/main#bold_label"; {title} x: {ax}px; y: 208px; width: 40px; height: 30px; size: 20; color: {c}ff; align_x: Center; align_y: Center; text: "{t}"; visible: false; ignore_event: true; }} "##,
             title = font(th.title),
-            tx = [803, 963][s],
+            tx = [810, 994][s],
             ax = [806, 1074][s],
             t = ["<<", ">>"][s],
         );
+    }
+    // Entre as duas siglas. O visual padrão não é de nenhuma liga.
+    if th.id != "broadcast" {
+        src += &format!(r##"#logo:image {{ x: 928px; y: 126px; width: 64px; height: 64px; source: "asset/{MOD_ID}/ui/logo_{}"; color: #ffffffff; ignore_event: true; }} "##, th.id);
     }
     src += &format!(
         r##"#timer:color {{ y: -5px; width: 0px; height: 5px; color: #ffffffff; visible: false; ignore_event: true; }}
@@ -620,8 +624,14 @@ pub fn set_name(ctx: &mut StableClient<'_>, s: usize, i: usize, name: &str) {
 /// Sigla do time no placar, ou o nome dele, que pode ser longo.
 pub fn set_tag(ctx: &mut StableClient<'_>, s: usize, tag: &str) {
     let path = format!("{BOARD}.tag_{}", SIDES[s]);
-    let fits = if theme::current().title == "encode_expanded" { 4 } else { 6 };
-    set(ctx, &path, &format!("size: {};", fit_size(36, fits, tag).max(14)));
+    let title = theme::current().title;
+    // 116 px. Nome por extenso não cabe na fonte larga.
+    let (title, fits) = match (title, tag.chars().count()) {
+        ("encode_expanded", ..=8) => (title, 4),
+        ("encode_expanded", _) => ("barlow_condensed", 6),
+        _ => (title, 6),
+    };
+    set(ctx, &path, &format!("size: {}; {}", fit_size(36, fits, tag), font(title)));
     ctx.ui_set_text(&path, tag);
 }
 

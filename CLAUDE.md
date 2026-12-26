@@ -3,7 +3,7 @@
 Ideia do autor (2026-12-26): a tela de escolha e banimento (ban/pick) do **Teamfight Manager 2** no estilo das transmissões
 de LoL, com o visual de cada liga, como o `../EsportsScoreboards` faz com a partida. Nome da pasta provisório.
 
-**Estado (2026-12-26, v0.7.0):** bans, escolhas, destaque, troca e tamanhos únicos confirmados no jogo até a v0.6.0. A v0.7.0 trouxe os 9
+**Estado (2026-12-26, v0.7.1):** bans, escolhas, destaque, troca e tamanhos únicos confirmados no jogo até a v0.6.0. A v0.7.0 trouxe os 9
 visuais, as fontes e o seletor: **falta ver no jogo** (degradê, fontes, riscos dos bans, linha do tempo). O que acontece vai para
 `%APPDATA%\TFM2EsportsDraft\mod.log` (`recusado` = propriedade que o jogo não aceitou; `posicoes` = onde cada nó ficou; `troca ... None` =
 campeão não identificado; `desenho` = tamanho e posição do desenho).
@@ -38,6 +38,8 @@ liberou rodar o `install.bat` quando for preciso.
 - Fontes em `font/` (licença OFL, sem alterações): Barlow, Barlow Condensed, Bebas Neue, Encode Sans Expanded (LCK). **O autor não quer
   fonte serifada** ("muito Times New Roman"), nem na LPL.
 - `ui/slash.png` e `ui/stripes.png`: nossos, de `tools/make_images.py`.
+- Símbolo da liga entre as duas siglas (pedido do autor): `ui/logo_<id>.png`, de `tools/make_logos.ps1`, a partir dos símbolos oficiais
+  (static.lolesports.com) em `referencias/simbolos`. O visual padrão não tem.
 - Degradê do jogo: `gradient_top` e `gradient_bottom` em nó `color`. Não há rotação de texto: o nome em pé (todas menos LCK e LPL)
   exigiria uma fonte com as letras giradas, uma label por letra. Não feito.
 - `dr_board` cobre o que o jogo tem em `main.bottom`: fundo atrás dos bans vai em `main.background` (`dr_strip_<lado>`).

@@ -44,11 +44,13 @@ namespace TFM2DraftPicker
         public readonly Dictionary<string, string> Theme;
         public bool Selected;
         readonly Dictionary<string, FontFamily> fonts;
+        readonly Image logo; // null no visual padrão
 
-        public ThemeCard(Dictionary<string, string> theme, Dictionary<string, FontFamily> fonts)
+        public ThemeCard(Dictionary<string, string> theme, Dictionary<string, FontFamily> fonts, Image logo)
         {
             Theme = theme;
             this.fonts = fonts;
+            this.logo = logo;
             Size = new Size(768 + 12, 126 + 34);
             DoubleBuffered = true;
             Cursor = Cursors.Hand;
@@ -133,9 +135,10 @@ namespace TFM2DraftPicker
                     Fill(g, C("ban_" + side[s]), ban, 4, 54, 54);
                     using (var p = new Pen(Color.FromArgb(170, 255, 255, 255), 3)) g.DrawLine(p, ban + 14, 18, ban + 40, 44);
                 }
-                using (var b = new SolidBrush(Color.FromArgb(70, 255, 255, 255))) g.FillEllipse(b, s == 0 ? 842 : 1002, top + 44, 76, 76);
-                Write(g, tags[s], "title", 42, white, s == 0 ? 790 : 950, top + 126, 180, 52);
+                using (var b = new SolidBrush(Color.FromArgb(70, 255, 255, 255))) g.FillEllipse(b, s == 0 ? 830 : 1014, top + 44, 76, 76);
+                Write(g, tags[s], "title", 42, white, s == 0 ? 778 : 962, top + 134, 180, 52);
             }
+            if (logo != null) g.DrawImage(logo, 928, top + 126, 64, 64);
             Fill(g, Color.FromArgb(50, 255, 255, 255), 830, top + 204, 260, 2);
             Write(g, "PICK PHASE", "title", 24, C("red"), 820, top + 208, 280, 34);
             Fill(g, Theme["line"] == "side" ? C("red") : C("line"), 300, top - 6, 1320, 6);
@@ -174,9 +177,9 @@ namespace TFM2DraftPicker
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
 
-            string dir = Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location), "font");
+            string mod = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
             var fonts = new Dictionary<string, FontFamily>();
-            foreach (string file in Directory.GetFiles(dir, "*.ttf"))
+            foreach (string file in Directory.GetFiles(Path.Combine(mod, "font"), "*.ttf"))
             {
                 var c = new PrivateFontCollection();
                 c.AddFontFile(file);
@@ -193,7 +196,8 @@ namespace TFM2DraftPicker
                 var theme = rows[0].Zip(row, (k, v) => new { k, v }).ToDictionary(p => p.k, p => p.v);
                 if (theme["id"] == "broadcast") theme["label"] = L("PADRÃO", "DEFAULT", "기본", "默认");
                 int i = cards.Count;
-                var card = new ThemeCard(theme, fonts) { Location = new Point(12 + i % 2 * 790, i / 2 * 168) };
+                string logo = Path.Combine(mod, "ui", "logo_" + theme["id"] + ".png");
+                var card = new ThemeCard(theme, fonts, File.Exists(logo) ? Image.FromFile(logo) : null) { Location = new Point(12 + i % 2 * 790, i / 2 * 168) };
                 card.Click += delegate { Pick(card); };
                 cards.Add(card);
                 list.Controls.Add(card);

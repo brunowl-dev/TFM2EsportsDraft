@@ -96,6 +96,8 @@ mod tests {
     fn every_row_is_valid() {
         assert_eq!(THEMES.len(), include_str!("themes.tsv").lines().count() - 1);
         for t in THEMES.iter() {
+            let logo = format!("{}/ui/logo_{}.png", env!("CARGO_MANIFEST_DIR"), t.id);
+            assert_eq!(std::path::Path::new(&logo).exists(), t.id != "broadcast", "{logo}");
             for f in [t.font, t.title] {
                 let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("font");
                 assert!(root.join(format!("{f}.ttf")).exists() && root.join(format!("set/{f}.font_set")).exists(), "{f}");
