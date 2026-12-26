@@ -400,6 +400,19 @@ pub fn icon_size(ctx: &StableClient<'_>, slot: &str) -> Option<(f32, f32)> {
     ctx.ui_node_rect(&format!("{slot}.done.champion.icon")).map(|r| (r.2, r.3)).filter(|r| r.0 > 0.0)
 }
 
+/// Lado e cartão sob o mouse, com o nome do campeão no painel que o jogo abre.
+pub fn hovered(ctx: &StableClient<'_>, slots: &[Vec<String>; 2]) -> Option<(usize, usize, String)> {
+    const PANEL: &str = "main.champion_info_tooltip";
+    if ctx.ui_visible(PANEL) != Some(true) {
+        return None;
+    }
+    let name = ctx.ui_text(&format!("{PANEL}.header.name")).map(|n| n.trim().to_string()).filter(|n| !n.is_empty())?;
+    let mut open = (0..2).flat_map(|s| (0..slots[s].len().min(5)).map(move |i| (s, i)))
+        .filter(|&(s, i)| ctx.ui_visible(&format!("{}.popup", slots[s][i])) == Some(true));
+    let (s, i) = open.next()?;
+    open.next().is_none().then_some((s, i, name))
+}
+
 /// Nó em que o Drafter's Toolbox desenha o palpite dele no cartão do adversário.
 const GUESS: &str = "drafters_toolkit_read";
 
