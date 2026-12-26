@@ -4,6 +4,7 @@ Mod que modifica a tela de pick e ban do Teamfight Manager 2 para a forma dos br
 
 - Cartões, bans e placar embaixo, como nas transmissões, com animação a cada escolha.
 - 9 visuais: padrão, LCK, LPL, LEC, LCS, LCP, CBLOL, MSI e Worlds. Escolha no `TFM2DraftPicker.exe`, na pasta do mod.
+- **Fonte 8-bit** opcional, em qualquer visual.
 - **Crie o seu visual** no mesmo programa: cores, fonte e logo.
 - Um botão alterna entre a lista de campeões e o palco, com os jogadores sentados.
 - Os cartões usam a arte que você já tem instalada (qualquer mod com a pasta `BanPickIllust`) ou o desenho do próprio jogo.
@@ -16,6 +17,6 @@ Precisa do jogo (0.8.0), de Rust e de Python, no Windows.
 2. `install.bat`, com o jogo fechado: testa, compila e instala.
 3. Ligue o mod na lista do jogo. Deixe desligados outros mods que trocam a tela de draft.
 
-Fontes: Barlow, Bebas Neue e Encode Sans, sob a licença OFL (textos em `mod/tfm2_esports_draft/font`).
+Fontes: Barlow, Bebas Neue, Encode Sans, Press Start 2P e Fusion Pixel, sob a licença OFL (textos em `mod/tfm2_esports_draft/font`).
 
 Mod de fã, sem vínculo com a Riot Games, a Team Samoyed ou as ligas. Os nomes e logos dos campeonatos pertencem aos seus donos.

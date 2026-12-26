@@ -3,8 +3,8 @@
 Ideia do autor (2026-12-26): a tela de escolha e banimento (ban/pick) do **Teamfight Manager 2** no estilo das transmissões
 de LoL, com o visual de cada liga, como o `../EsportsScoreboards` faz com a partida. Nome da pasta provisório.
 
-**Estado (2026-12-26, v0.9.0):** visto no jogo em vídeo (visual Worlds): fontes, degradê, logo, nome em pé, artes nos bans, ban da vez
-mais claro, linha do turno, destaques, troca e etiqueta do Toolbox no topo do cartão. Falta ver: os outros visuais, inclusive um do jogador. O que acontece vai para
+**Estado (2026-12-26, v0.10.0):** visto no jogo em vídeo até a v0.9.0 (visual Worlds): fontes, degradê, logo, nome em pé, artes nos bans, ban da vez
+mais claro, linha do turno, destaques, troca e etiqueta do Toolbox no topo do cartão. Falta ver: a fonte 8-bit, os outros visuais, inclusive um do jogador. O que acontece vai para
 `%APPDATA%\TFM2EsportsDraft\mod.log` (`recusado` = propriedade que o jogo não aceitou; `posicoes` = onde cada nó ficou; `troca ... None` =
 campeão não identificado; `desenho` = tamanho e posição do desenho).
 View Plus e `bp_board` devem ficar desligados. Repositório (público): https://github.com/brunowl-dev/TFM2EsportsDraft
@@ -37,6 +37,8 @@ liberou rodar o `install.bat` quando for preciso.
   draft novo; trocar com a tela aberta exigiria remover nós com imagem de mod.
 - Fontes em `font/` (licença OFL, sem alterações): Barlow, Barlow Condensed, Bebas Neue, Encode Sans Expanded (LCK). **O autor não quer
   fonte serifada** ("muito Times New Roman"), nem na LPL.
+- **Fonte 8-bit** (pedido do autor, porque o jogo é pixelado): caixa no seletor, `pixel=1` no `config.ini`, por cima de qualquer visual
+  (`Theme::pixelated`). Press Start 2P, só em múltiplos de 8 (16, 24, 32); nas letras miúdas, Fusion Pixel 12, porque ela é larga demais.
 - `ui/slash.png` e `ui/stripes.png`: nossos, de `tools/make_images.py`.
 - Símbolo da liga entre as logos dos times (pedido do autor; o "Bo1" desce para o meio das siglas): `ui/logo_<id>.png`, de `tools/make_logos.ps1`, a partir dos símbolos oficiais
   (static.lolesports.com) em `referencias/simbolos`. O visual padrão não tem.

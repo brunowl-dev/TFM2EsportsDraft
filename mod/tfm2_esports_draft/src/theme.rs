@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, RwLock};
 
 /// Vetor por lado: azul = 0, vermelho = 1. Degradê: de cima para baixo. Cores sem a transparência, fora `sep`.
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct Theme {
     pub id: &'static str,
     /// Fontes do nome dos jogadores e das siglas dos times.
@@ -31,6 +31,22 @@ pub struct Theme {
     pub stripes: bool,
 }
 
+impl Theme {
+    /// O tamanho `size` da letra, ou o da fonte 8-bit.
+    pub fn px(&self, size: u32, pixel: u32) -> u32 {
+        if self.font == PIXEL { pixel } else { size }
+    }
+
+    /// Fonte e tamanho das letras miúdas.
+    pub fn small(&self, size: u32) -> String {
+        format!("{} size: {};", font(if self.font == PIXEL { PIXEL_SMALL } else { self.font }), self.px(size, 12))
+    }
+
+    fn pixelated(&self) -> Theme {
+        Theme { font: PIXEL, title: PIXEL, size: 16, ..*self }
+    }
+}
+
 pub static THEMES: LazyLock<Vec<Theme>> = LazyLock::new(|| include_str!("themes.tsv").lines().skip(1).filter_map(parse).collect());
 static CURRENT: RwLock<Option<&'static Theme>> = RwLock::new(None);
 /// Logos dos visuais do jogador que já existiam quando o jogo abriu: é quando ele carrega as imagens.
@@ -42,6 +58,10 @@ static USER_LOGOS: LazyLock<HashSet<String>> = LazyLock::new(|| {
 });
 /// Fontes que o mod leva.
 const FONTS: [&str; 4] = ["barlow", "barlow_condensed", "bebas_neue", "encode_expanded"];
+/// Fonte 8-bit, que o jogador liga por cima de qualquer visual. Só fica nítida em múltiplos de 8.
+pub const PIXEL: &str = "press_start";
+/// Para as letras miúdas da 8-bit, que é larga. Só fica nítida em múltiplos de 12.
+pub const PIXEL_SMALL: &str = "fusion_pixel_12";
 /// Prefixo dos visuais criados no seletor.
 const USER: &str = "user_";
 
@@ -96,9 +116,13 @@ pub fn logo() -> Option<String> {
     (id != THEMES[0].id && (!is_user(id) || USER_LOGOS.contains(id))).then(|| format!("asset/{}/ui/logo_{id}", crate::MOD_ID))
 }
 
+fn value<'a>(config: &'a str, key: &str) -> &'a str {
+    config.lines().filter_map(|l| l.trim_start_matches('\u{feff}').split_once('=')).find(|(k, _)| k.trim() == key).map_or("", |(_, v)| v.trim())
+}
+
 /// Sem escolha, ou com um id que não existe, vale o primeiro da tabela.
 fn chosen(config: &str, custom: &str) -> &'static Theme {
-    let id = config.lines().filter_map(|l| l.trim_start_matches('\u{feff}').split_once('=')).find(|(k, _)| k.trim() == "theme").map_or("", |(_, v)| v.trim());
+    let id = value(config, "theme");
     if is_user(id) {
         // A linha fica na memória até o jogo fechar: umas centenas de bytes por draft.
         let row = custom.lines().skip(1).find(|l| l.split('\t').next() == Some(id)).map(|l| &*l.to_string().leak());
@@ -110,9 +134,10 @@ fn chosen(config: &str, custom: &str) -> &'static Theme {
 pub fn load() {
     let config = std::fs::read_to_string(crate::data_dir().join("config.ini")).unwrap_or_default();
     if let Ok(mut now) = CURRENT.write() {
-        *now = Some(chosen(&config, &custom_table()));
+        let theme = chosen(&config, &custom_table());
+        *now = Some(if value(&config, "pixel") == "1" { Box::leak(Box::new(theme.pixelated())) } else { theme });
     }
-    crate::log_line(&format!("visual: {}", current().id));
+    crate::log_line(&format!("visual: {} ({})", current().id, current().font));
 }
 
 /// Fonte do mod, para depois de um estilo do jogo.
@@ -142,8 +167,9 @@ pub fn mix(a: &str, b: &str, k: f32) -> String {
 
 /// Para os testes passarem por todos.
 #[cfg(test)]
-pub fn choose(i: usize) {
-    *CURRENT.write().unwrap() = Some(&THEMES[i]);
+pub fn choose(i: usize, pixel: bool) {
+    let theme = THEMES[i];
+    *CURRENT.write().unwrap() = Some(Box::leak(Box::new(if pixel { theme.pixelated() } else { theme })));
 }
 
 #[cfg(test)]
@@ -153,6 +179,10 @@ mod tests {
     #[test]
     fn every_row_is_valid() {
         assert_eq!(THEMES.len(), include_str!("themes.tsv").lines().count() - 1);
+        for f in [PIXEL, "press_start_vertical", PIXEL_SMALL] {
+            let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("font");
+            assert!(root.join(format!("{f}.ttf")).exists() && root.join(format!("set/{f}.font_set")).exists(), "{f}");
+        }
         for t in THEMES.iter() {
             let logo = format!("{}/ui/logo_{}.png", env!("CARGO_MANIFEST_DIR"), t.id);
             assert_eq!(std::path::Path::new(&logo).exists(), t.id != "broadcast", "{logo}");
@@ -168,6 +198,7 @@ mod tests {
     fn unknown_theme_is_the_first() {
         let id = |config| chosen(config, "").id;
         assert_eq!((id("theme=lck\r\n"), id("\u{feff}theme = msi")), ("lck", "msi"));
+        assert_eq!((value("theme=lck\r\npixel=1\r\n", "pixel"), value("theme=lck", "pixel")), ("1", ""));
         assert_eq!((id(""), id("theme=nada"), id("theme=user_1")), ("broadcast", "broadcast", "broadcast"));
     }
 
@@ -194,7 +225,7 @@ mod tests {
 
     #[test]
     fn vertical_letters_have_width() {
-        for t in THEMES.iter().filter(|t| t.vertical) {
+        for t in THEMES.iter().flat_map(|t| [*t, t.pixelated()]).filter(|t| t.vertical) {
             assert_eq!(widths(t.font, "Faker é 1").map(|w| w.len()), Some(9));
             assert_eq!(widths(t.font, "페이커"), None);
         }

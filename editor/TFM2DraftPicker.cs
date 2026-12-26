@@ -1,6 +1,6 @@
 // TFM2 Esports Draft: escolha do visual do pick e ban (pt/en/ko/zh). Código escrito pelo Claude (IA).
 // Compila com o csc do .NET Framework 4 que já vem no Windows (ver build.bat): C# 5, sem $"" nem ?.
-// Grava theme=<id> em %APPDATA%\TFM2EsportsDraft\config.ini; o mod lê a cada draft novo.
+// Grava theme=<id> e pixel=0|1 (fonte 8-bit) em %APPDATA%\TFM2EsportsDraft\config.ini; o mod lê a cada draft novo.
 
 using System;
 using System.Collections.Generic;
@@ -21,20 +21,26 @@ namespace TFM2DraftPicker
         public static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TFM2EsportsDraft");
         static string FilePath { get { return Path.Combine(Dir, "config.ini"); } }
 
-        public static string Theme
+        static string Read(string key)
         {
-            get
+            if (!File.Exists(FilePath)) return "";
+            foreach (string line in File.ReadAllLines(FilePath))
             {
-                if (!File.Exists(FilePath)) return "";
-                foreach (string line in File.ReadAllLines(FilePath))
-                {
-                    int i = line.IndexOf('=');
-                    if (i > 0 && line.Substring(0, i).Trim() == "theme") return line.Substring(i + 1).Trim();
-                }
-                return "";
+                int i = line.IndexOf('=');
+                if (i > 0 && line.Substring(0, i).Trim() == key) return line.Substring(i + 1).Trim();
             }
-            set { Directory.CreateDirectory(Dir); File.WriteAllText(FilePath, "theme=" + value + "\r\n", new UTF8Encoding(false)); }
+            return "";
         }
+
+        static void Write(string theme, bool pixel)
+        {
+            Directory.CreateDirectory(Dir);
+            File.WriteAllText(FilePath, "theme=" + theme + "\r\npixel=" + (pixel ? "1" : "0") + "\r\n", new UTF8Encoding(false));
+        }
+
+        public static string Theme { get { return Read("theme"); } set { Write(value, Pixel); } }
+        /// Fonte 8-bit por cima de qualquer visual.
+        public static bool Pixel { get { return Read("pixel") == "1"; } set { Write(Theme, value); } }
     }
 
     /// Um visual, desenhado com as cores e fontes da tabela do mod, nas medidas do board.rs (tela de 1920).
@@ -43,6 +49,7 @@ namespace TFM2DraftPicker
         const float Zoom = 0.4f;
         public readonly Dictionary<string, string> Theme;
         public bool Selected;
+        public static bool Pixel;
         readonly Dictionary<string, FontFamily> fonts;
         readonly Image logo; // null no visual padrão
 
@@ -90,9 +97,10 @@ namespace TFM2DraftPicker
             using (var b = new LinearGradientBrush(new RectangleF(x, y - 1, w, h + 2), top, bottom, LinearGradientMode.Vertical)) g.FillRectangle(b, x, y, w, h);
         }
 
-        void Write(Graphics g, string s, string font, float size, Color c, float x, float y, float w, float h, StringAlignment align = StringAlignment.Center)
+        void Write(Graphics g, string s, string font, float size, float pixelSize, Color c, float x, float y, float w, float h, StringAlignment align = StringAlignment.Center)
         {
-            FontFamily family = fonts[Theme[font]];
+            FontFamily family = fonts[Pixel ? "press_start" : Theme[font]];
+            if (Pixel) size = pixelSize;
             FontStyle style = new[] { FontStyle.Regular, FontStyle.Bold }.First(family.IsStyleAvailable);
             using (var f = new Font(family, size, style, GraphicsUnit.Pixel))
             using (var b = new SolidBrush(c))
@@ -137,19 +145,19 @@ namespace TFM2DraftPicker
                         GraphicsState state = g.Save();
                         g.TranslateTransform(x + (s == 0 ? 2 : 118), top + 244);
                         g.RotateTransform(-90);
-                        Write(g, name, "font", float.Parse(Theme["size"], CultureInfo.InvariantCulture) * 1.1f, white, 0, 0, 180, 40, StringAlignment.Near);
+                        Write(g, name, "font", float.Parse(Theme["size"], CultureInfo.InvariantCulture) * 1.1f, 16, white, 0, 0, 180, 40, StringAlignment.Near);
                         g.Restore(state);
                     }
-                    else Write(g, name, "font", float.Parse(Theme["size"], CultureInfo.InvariantCulture) * 1.2f, white, x - 20, top + 178, 200, 36);
+                    else Write(g, name, "font", float.Parse(Theme["size"], CultureInfo.InvariantCulture) * 1.2f, 16, white, x - 20, top + 178, 200, 36);
                     Fill(g, C("ban_" + side[s]), ban, 4, 54, 54);
                     using (var p = new Pen(Color.FromArgb(170, 255, 255, 255), 3)) g.DrawLine(p, ban + 14, 18, ban + 40, 44);
                 }
                 using (var b = new SolidBrush(Color.FromArgb(70, 255, 255, 255))) g.FillEllipse(b, s == 0 ? 830 : 1014, top + 44, 76, 76);
-                Write(g, tags[s], "title", 42, white, s == 0 ? 778 : 962, top + 134, 180, 52);
+                Write(g, tags[s], "title", 42, 32, white, s == 0 ? 778 : 962, top + 134, 180, 52);
             }
             if (logo != null) g.DrawImage(logo, 928, top + 52, 64, 64);
             Fill(g, Color.FromArgb(50, 255, 255, 255), 830, top + 204, 260, 2);
-            Write(g, "PICK PHASE", "title", 24, C("red"), 820, top + 208, 280, 34);
+            Write(g, "PICK PHASE", "title", 24, 16, C("red"), 820, top + 208, 280, 34);
             Fill(g, Theme["line"] == "side" ? C("red") : C("line"), 300, top - 6, 1320, 6);
             g.ResetTransform();
 
@@ -171,6 +179,9 @@ namespace TFM2DraftPicker
         List<CustomTheme> custom;
         readonly Label status = new Label { AutoSize = true, Location = new Point(12, 7) };
         readonly List<PrivateFontCollection> loaded = new List<PrivateFontCollection>(); // vivas enquanto a janela existir
+
+        /// As que servem para criar um visual: a 8-bit é a opção da janela, para todos.
+        ICollection<string> Choices { get { return fonts.Keys.Where(f => f != "press_start" && f != "fusion_pixel_12").ToArray(); } }
 
         public static string L(string pt, string en, string ko, string zh)
         {
@@ -228,10 +239,20 @@ namespace TFM2DraftPicker
             edit.Click += delegate { Edit(SelectedCustom()); };
             delete.Click += delegate { Delete(SelectedCustom()); };
             top.Controls.AddRange(new Control[] { create, edit, delete });
+            ThemeCard.Pixel = Config.Pixel;
+            var pixel = new CheckBox { AutoSize = true, Location = new Point(436, 13), Text = L("Fonte 8-bit", "8-bit font", "8비트 글꼴", "8 位像素字体"), Checked = ThemeCard.Pixel };
+            pixel.CheckedChanged += delegate
+            {
+                if (pixel.Checked == ThemeCard.Pixel) return;
+                if (Try(() => Config.Pixel = pixel.Checked)) ThemeCard.Pixel = pixel.Checked;
+                else pixel.Checked = ThemeCard.Pixel;
+                foreach (var c in cards) c.Invalidate();
+            };
+            top.Controls.Add(pixel);
             top.Controls.Add(new Label
             {
                 AutoSize = true,
-                Location = new Point(436, 14),
+                Location = new Point(580, 14),
                 Text = L("Clique em um visual. Ele vale a partir do próximo pick e ban, sem reiniciar o jogo.",
                     "Click a look. It applies from the next ban/pick on, with no need to restart the game.",
                     "디자인을 클릭하세요. 다음 밴픽부터 적용되며 게임을 다시 시작할 필요가 없습니다.",
@@ -242,7 +263,7 @@ namespace TFM2DraftPicker
             // O que ocupa o resto da janela entra primeiro.
             Controls.AddRange(new Control[] { list, top, bottom });
 
-            custom = CustomTheme.LoadAll(keys, fonts.Keys);
+            custom = CustomTheme.LoadAll(keys, Choices);
             // Uma atualização do mod pode apagar as logos do jogador, ou mudar a pasta.
             if (custom.Count > 0) Try(() => { foreach (var t in custom) t.WriteLogo(ui); CustomTheme.SaveTable(custom, keys, ui); });
             Fill();
@@ -294,7 +315,7 @@ namespace TFM2DraftPicker
             var row = new Dictionary<string, string>(cards.First(c => c.Selected).Theme);
             if (old == null) { row["id"] = CustomTheme.NewId(custom); row["label"] = CustomTheme.DefaultName; }
             var draft = new CustomTheme { Row = row, Logo = old == null ? null : old.Logo };
-            using (var f = new ThemeEditor(draft, Custom, fonts.Keys))
+            using (var f = new ThemeEditor(draft, Custom, Choices))
                 if (f.ShowDialog(this) == DialogResult.OK) Save(old, draft);
         }
 

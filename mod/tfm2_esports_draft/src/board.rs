@@ -167,15 +167,15 @@ fn card_source(s: usize, i: usize) -> String {
             .map(|n| format!(r##"#l{n}:label {{ @"asset/base/style/main#bold_label"; {} width: 44px; height: 30px; size: 20; color: #ffffffff; align_x: Left; align_y: Center; text: ""; ignore_event: true; }} "##, font(&format!("{}_vertical", th.font))))
             .collect();
         (
-            format!(r##"#champ:label {{ @"asset/base/style/main#label"; {} {at} y: 190px; width: 112px; height: 22px; size: 14; color: #ffffffc0; align_y: Center; text: ""; ignore_event: true; }}
+            format!(r##"#champ:label {{ @"asset/base/style/main#label"; {} {at} y: 190px; width: 112px; height: 22px; color: #ffffffc0; align_y: Center; text: ""; ignore_event: true; }}
   #name:label {{ @"asset/base/style/main#bold_label"; {} x: 4px; y: 160px; width: 152px; height: 30px; size: 18; color: #ffffffff; align_x: Center; align_y: Center; text: ""; ignore_event: true; }}
-  #letters:empty {{ x: {}px; {full} ignore_event: true; {letters} }}"##, font(th.font), font(th.font), [6, 153 - th.size * 115 / 100][s]),
+  #letters:empty {{ x: {}px; {full} ignore_event: true; {letters} }}"##, th.small(14), font(th.font), [6, 153 - th.size * 115 / 100][s]),
             String::new(),
         )
     } else {
         (
-            format!(r##"#champ:label {{ @"asset/base/style/main#label"; {} x: 4px; y: 160px; width: 152px; height: 22px; size: 14; color: #ffffffc0; align_x: Center; align_y: Center; text: ""; ignore_event: true; }}
-  #name:label {{ @"asset/base/style/main#bold_label"; {} x: 4px; y: 180px; width: 152px; height: 30px; size: {}; color: #ffffffff; align_x: Center; align_y: Center; text: ""; ignore_event: true; }}"##, font(th.font), font(th.font), th.size),
+            format!(r##"#champ:label {{ @"asset/base/style/main#label"; {} x: 4px; y: 160px; width: 152px; height: 22px; color: #ffffffc0; align_x: Center; align_y: Center; text: ""; ignore_event: true; }}
+  #name:label {{ @"asset/base/style/main#bold_label"; {} x: 4px; y: 180px; width: 152px; height: 30px; size: {}; color: #ffffffff; align_x: Center; align_y: Center; text: ""; ignore_event: true; }}"##, th.small(14), font(th.font), th.size),
             format!("#rule:color {{ x: 64px; y: 212px; width: 32px; height: 2px; color: {color}ff; ignore_event: true; }}"),
         )
     };
@@ -208,7 +208,7 @@ fn card_source(s: usize, i: usize) -> String {
     #glow:color {{ {full} color: #ffffff00; ignore_event: true; }}
     #frame:color {{ {full} color: {GOLD}; stroke: 4; back_color: #00000000; ignore_event: true; }}
     #tag:color {{ x: 50px; y: 0px; width: 60px; height: 24px; color: {GOLD}; ignore_event: true; }}
-    #text:label {{ @"asset/base/style/main#bold_label"; {name_font} x: 50px; y: 0px; width: 60px; height: 24px; size: 14; color: #14161fff; align_x: Center; align_y: Center; text: "SWAP"; ignore_event: true; }}
+    #text:label {{ @"asset/base/style/main#bold_label"; {name_font} x: 50px; y: 0px; width: 60px; height: 24px; color: #14161fff; align_x: Center; align_y: Center; text: "SWAP"; ignore_event: true; }}
   }}
 }} "##,
         x = card_x(s, i),
@@ -218,7 +218,7 @@ fn card_source(s: usize, i: usize) -> String {
         fill = gradient("fill", &format!("{full} visible: false;"), &format!("{color}10"), &format!("{color}c0")),
         shade = gradient("shade", "y: 90px; width: 100%; height: 160px;", "#00000000", "#000000f0"),
         lane = LANES[i],
-        name_font = font(th.font),
+        name_font = th.small(14),
         // Divisória do lado de dentro, como nas transmissões.
         edge = format!("x: {}px; y: 10px; height: 230px;", if s == 0 { 159 } else { 0 }),
         sep = th.sep[s],
@@ -253,8 +253,9 @@ fn board_source() -> String {
             r##"#line_{side}:color {{ x: {x}px; y: -2px; width: {ROW_W}px; height: 2px; color: {c}60; ignore_event: true; }}
 #glint_{side}:color {{ x: {x}px; y: -3px; width: 140px; height: 3px; color: #ffffffff; visible: false; ignore_event: true; }}
 #tag_{side}:label {{ @"asset/base/style/main#bold_label"; {title} x: {tx}px; y: 136px; width: 116px; height: 44px; size: 36; color: #ffffffff; align_x: Center; align_y: Center; text: ""; ignore_event: true; }}
-#arrow_{side}:label {{ @"asset/base/style/main#bold_label"; {title} x: {ax}px; y: 208px; width: 40px; height: 30px; size: 20; color: {c}ff; align_x: Center; align_y: Center; text: "{t}"; visible: false; ignore_event: true; }} "##,
+#arrow_{side}:label {{ @"asset/base/style/main#bold_label"; {title} x: {ax}px; y: 208px; width: 40px; height: 30px; size: {small}; color: {c}ff; align_x: Center; align_y: Center; text: "{t}"; visible: false; ignore_event: true; }} "##,
             title = font(th.title),
+            small = th.px(20, 16),
             tx = [810, 994][s],
             ax = [806, 1074][s],
             t = ["<<", ">>"][s],
@@ -266,7 +267,8 @@ fn board_source() -> String {
     }
     src += &format!(
         r##"#rule:color {{ x: 830px; y: 204px; width: 260px; height: 1px; color: #ffffff30; ignore_event: true; }}
-#step:label {{ @"asset/base/style/main#bold_label"; {title} x: 840px; y: 208px; width: 240px; height: 30px; size: 20; color: {TEXT}; align_x: Center; align_y: Center; text: ""; ignore_event: true; }} }}"##,
+#step:label {{ @"asset/base/style/main#bold_label"; {title} x: 840px; y: 208px; width: 240px; height: 30px; size: {}; color: {TEXT}; align_x: Center; align_y: Center; text: ""; ignore_event: true; }} }}"##,
+        th.px(20, 16),
         title = font(th.title),
     );
     src
@@ -287,12 +289,12 @@ pub fn build(ctx: &mut StableClient<'_>) {
     log_line(&format!("cartoes: {}", ctx.ui_spawn_source("main.bottom", &board_source())));
 
     // Placar da série no meio (x de 800 a 1120).
-    let label = |size: u32| format!("size: {size}; color: {TEXT}; align_x: Center; align_y: Center; {}", font(th.font));
-    set(ctx, "main.bottom.matchup", &format!("y: 8px; width: 310px; height: 30px; {}", label(16)));
+    let label = format!("color: {TEXT}; align_x: Center; align_y: Center; {}", th.small(16));
+    set(ctx, "main.bottom.matchup", &format!("y: 8px; width: 310px; height: 30px; {label}"));
     // A logo da liga ocupa o lugar das espadas, e o "Bo1" desce para o meio das siglas.
     let (vs, need_win) = if theme::logo().is_none() { (70.0, 98.0) } else { (AWAY, 148.0) };
     set(ctx, "main.bottom.vs", &format!("y: {vs}px;"));
-    set(ctx, "main.bottom.need_win", &format!("y: {need_win}px; {}", label(16)));
+    set(ctx, "main.bottom.need_win", &format!("y: {need_win}px; {label}"));
     for (s, side) in SIDES.iter().enumerate() {
         // Os nós do lado vermelho são ancorados à direita: o x dele é o do azul, negativo.
         let k = if s == 0 { 1.0 } else { -1.0 };
@@ -723,7 +725,7 @@ pub fn set_name(ctx: &mut StableClient<'_>, s: usize, i: usize, name: &str) {
         }
     }
     // 152 px: uns 0,62 do tamanho por letra, a mais larga das fontes (0,8 na expandida).
-    let em = if th.font == "encode_expanded" { 0.8 } else if th.font == "barlow_condensed" { 0.48 } else { 0.66 };
+    let em = if th.font == theme::PIXEL { 1.0 } else if th.font == "encode_expanded" { 0.8 } else if th.font == "barlow_condensed" { 0.48 } else { 0.66 };
     set(ctx, &path, &format!("size: {};", fit_size(th.size, (152.0 / (th.size as f32 * em)) as usize, &name)));
     ctx.ui_set_text(&path, &name);
 }
@@ -733,12 +735,16 @@ pub fn set_tag(ctx: &mut StableClient<'_>, s: usize, tag: &str) {
     let path = format!("{BOARD}.tag_{}", SIDES[s]);
     let title = theme::current().title;
     // 116 px. Nome por extenso não cabe na fonte larga.
-    let (title, fits) = match (title, tag.chars().count()) {
-        ("encode_expanded", ..=8) => (title, 4),
-        ("encode_expanded", _) => ("barlow_condensed", 6),
-        _ => (title, 6),
+    let (title, size) = match (title, tag.chars().count()) {
+        (theme::PIXEL, ..=3) => (title, 32),
+        (theme::PIXEL, 4) => (title, 24),
+        (theme::PIXEL, ..=7) => (title, 16),
+        (theme::PIXEL, _) => (theme::PIXEL_SMALL, fit_size(12, 16, tag)),
+        ("encode_expanded", ..=8) => (title, fit_size(36, 4, tag)),
+        ("encode_expanded", _) => ("barlow_condensed", fit_size(36, 6, tag)),
+        _ => (title, fit_size(36, 6, tag)),
     };
-    set(ctx, &path, &format!("size: {}; {}", fit_size(36, fits, tag), font(title)));
+    set(ctx, &path, &format!("size: {size}; {}", font(title)));
     ctx.ui_set_text(&path, tag);
 }
 
@@ -929,8 +935,8 @@ fn splash_source(show: &Show, champ: &str, player: &str) -> String {
   #text:empty {{
     width: {ROW_W}px; height: {CARD_H}px; visible: false; ignore_event: true;
     {shades}
-    #player:label {{ @"asset/base/style/main#bold_label"; {title} y: 78px; width: 400px; height: 26px; size: 18; color: #ffffff00; align_x: {align}; align_y: Center; text: "{player}"; ignore_event: true; }}
-    #champ:label {{ @"asset/base/style/main#bold_label"; {title} y: 104px; width: 400px; height: 56px; size: 50; color: #ffffff00; align_x: {align}; align_y: Center; text: "{champ}"; ignore_event: true; }}
+    #player:label {{ @"asset/base/style/main#bold_label"; {title} y: 78px; width: 400px; height: 26px; size: {player_size}; color: #ffffff00; align_x: {align}; align_y: Center; text: "{player}"; ignore_event: true; }}
+    #champ:label {{ @"asset/base/style/main#bold_label"; {title} y: 104px; width: 400px; height: 56px; size: {champ_size}; color: #ffffff00; align_x: {align}; align_y: Center; text: "{champ}"; ignore_event: true; }}
     #rule:color {{ y: 166px; width: 0px; height: 3px; color: {accent}ff; ignore_event: true; }}
     {mark}
   }}
@@ -939,6 +945,9 @@ fn splash_source(show: &Show, champ: &str, player: &str) -> String {
 }}"##,
         id = show.id(),
         title = font(theme::current().title),
+        player_size = theme::current().px(18, 16),
+        // 16 letras em 400 px.
+        champ_size = theme::current().px(50, 24),
         tint = format!("{}ff", theme::current().card[s][1]),
         pic = art_source("pic", CARD_W, &show.art),
         accent = &accent[..7],
@@ -1059,8 +1068,8 @@ mod tests {
         let ban = Show { card: None, ..pick.clone() };
         let splash = |show| splash_source(show, "Panda \"x\"", "T1 Faker");
         let mut all = Vec::new();
-        for t in 0..theme::THEMES.len() {
-            theme::choose(t);
+        for (t, pixel) in (0..theme::THEMES.len()).flat_map(|t| [(t, false), (t, true)]) {
+            theme::choose(t, pixel);
             // Todo nome em pé cabe no cartão, do primeiro ao último.
             for name in ["Faker", "WWWWWWWWWWWWWWWW"] {
                 let tops = vertical_name(name);
@@ -1071,7 +1080,7 @@ mod tests {
             println!("@@@ {} {:?}", theme::current().id, vertical_name("GUMAYUSI"));
             all.extend([board_source(), face_source("b_x", 4.0, "asset/a/b"), splash(&pick), splash(&ban), raise(&splash(&ban))]);
             // Para a prévia fora do jogo: `cargo test -- --nocapture`.
-            println!("@@ {}\n{}", theme::current().id, board_source());
+            println!("@@ {}{}\n{}", theme::current().id, if pixel { "+8bit" } else { "" }, board_source());
         }
         for src in all {
             let mut depth = 0;

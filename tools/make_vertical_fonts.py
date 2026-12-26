@@ -14,10 +14,12 @@ from fontTools.ttLib import TTFont
 from fontTools.ttLib.scaleUpem import scale_upem
 
 MOD = pathlib.Path(__file__).parent.parent / "mod/tfm2_esports_draft"
-# Da base da letra até a borda esquerda da caixa, e a largura da caixa: cabem acentos e descidas.
-RISE, BOX = 950, 1200
+# Largura da caixa: cabem acentos e descidas.
+BOX = 1200
 rows = []
-for name in ["barlow", "barlow_condensed", "bebas_neue", "encode_expanded"]:
+for name in ["barlow", "barlow_condensed", "bebas_neue", "encode_expanded", "press_start"]:
+    # Da base da letra até a borda esquerda da caixa. A pixelada fica na grade dela (8 pontos por letra), senão borra.
+    RISE = 1000 if name == "press_start" else 950
     font = TTFont(MOD / f"font/{name}.ttf")
     scale_upem(font, 1000)
     options = subset.Options(layout_features=[], hinting=False, name_IDs=["*"], notdef_outline=True)
