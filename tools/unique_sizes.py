@@ -2,7 +2,7 @@
 
 Uso: python tools/unique_sizes.py ["<caminho do bundle.game_data>"]   (o install.bat já roda)
 A imagem não muda: só a medida do primeiro quadro parado cresce centésimos de pixel, dentro do vão transparente
-entre os quadros. Escreve champions/*.fanim e mod.override_info na pasta do mod.
+entre os quadros. Escreve na pasta do mod champions/*.fanim, mod.override_info e src/sizes.tsv (o tamanho de cada um).
 """
 import json
 import mmap
@@ -62,6 +62,9 @@ def main():
 
     sizes = [size(doc["anims"]["idle"]["frames"][0]["data"]) for name, doc in champs.items() if name not in stuck]
     assert len(set(sizes)) == len(sizes), "ainda há tamanhos repetidos"
+
+    table = [(name, *size(doc["anims"]["idle"]["frames"][0]["data"])) for name, doc in sorted(champs.items())]
+    (MOD / "src/sizes.tsv").write_text("".join(f"{n}\t{w:.4f}\t{h:.4f}\n" for n, w, h in table), encoding="utf-8", newline="\n")
 
     out = MOD / "champions"
     shutil.rmtree(out, ignore_errors=True)

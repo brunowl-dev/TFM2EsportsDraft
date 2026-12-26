@@ -323,6 +323,32 @@ fn finish_splash(ctx: &mut StableClient<'_>, st: &mut State, s: usize, t: f32) {
     st.locks.push((s, i, t));
 }
 
+/// Campeões que o jogo marca na grade com o número da escolha do lado: posição (a partir de 0) e campeão. `swap` =
+/// na troca a grade está coberta, mas o texto continua lá: vale mesmo se o jogo a der como escondida.
+fn numbered(ctx: &StableClient<'_>, side: &str, swap: bool) -> Vec<(usize, String)> {
+    let number = |champ: &String| {
+        let badge = format!("{GRID}.{champ}.{side}");
+        badge_slot(&ctx.ui_text(&format!("{badge}.text")).unwrap_or_default()).filter(|&i| i < 5 && (swap || ctx.ui_visible(&badge) == Some(true)))
+    };
+    ctx.ui_child_names(GRID).into_iter().filter_map(|c| Some((number(&c)?, c))).collect()
+}
+
+/// Completa a ordem das escolhas com os que faltam.
+fn fill_order(order: &mut [Option<String>], picks: Vec<(usize, String)>) {
+    for (i, champ) in picks {
+        if order.get(i).is_some_and(Option::is_none) && !order.iter().flatten().any(|c| *c == champ) {
+            order[i] = Some(champ);
+        }
+    }
+}
+
+/// Tamanho do desenho no cartão, da tabela de tools/unique_sizes.py.
+fn table_size(champ: &str) -> Option<(f32, f32)> {
+    let line = include_str!("sizes.tsv").lines().find(|l| l.split('\t').next() == Some(champ))?;
+    let mut n = line.split('\t').skip(1).map(|v| v.parse().ok());
+    Some((n.next()??, n.next()??))
+}
+
 fn champ_name(ctx: &StableClient<'_>, champ: &str) -> String {
     ctx.ui_text(&format!("{GRID}.{champ}.name")).unwrap_or_default().trim().to_string()
 }
@@ -458,13 +484,10 @@ impl Client {
             if !st.done[s].iter().zip(&st.champs[s]).any(|(d, c)| *d && c.is_none()) {
                 continue;
             }
-            for champ in ctx.ui_child_names(GRID) {
-                let badge = format!("{GRID}.{champ}.{side}");
-                if ctx.ui_visible(&badge) != Some(true) {
+            for (i, champ) in numbered(ctx, side, false) {
+                if st.done[s].get(i) != Some(&true) || st.champs[s][i].is_some() {
                     continue;
                 }
-                let text = ctx.ui_text(&format!("{badge}.text")).unwrap_or_default();
-                let Some(i) = badge_slot(&text).filter(|&i| i < 5 && st.done[s].get(i) == Some(&true) && st.champs[s][i].is_none()) else { continue };
                 log_line(&format!("escolha {side} {i}: {champ}"));
                 let name = champ_name(ctx, &champ);
                 board::set_pick(ctx, s, i, true, &name);
@@ -505,6 +528,17 @@ impl Client {
     fn follow_swap(&self, ctx: &mut StableClient<'_>, st: &mut State, t: f32) {
         read_hover(ctx, st);
         for s in 0..2 {
+            // A última escolha pode chegar junto com a troca, antes de `update_cards` registrá-la.
+            if st.order[s].contains(&None) {
+                fill_order(&mut st.order[s], numbered(ctx, SIDES[s], true));
+            }
+            for champ in st.order[s].iter().flatten() {
+                if !st.sizes[s].iter().any(|(c, _)| c == champ) {
+                    let Some(size) = table_size(champ) else { continue };
+                    log_line(&format!("tamanho pela tabela: {champ} {size:?}"));
+                    st.sizes[s].push((champ.clone(), size));
+                }
+            }
             // O jogo esconde a ordem do adversário ("?") até ele confirmar.
             let guesses: Vec<_> = st.slots[s].iter().map(|slot| {
                 board::toolbox_guess(ctx, slot).and_then(|(text, size)| champ_by_guess(&st.sizes[s], &text, size))
@@ -750,6 +784,23 @@ mod tests {
         assert_eq!(only_new(&list(&["a"]), &list(&["a", "b"])).map(String::as_str), Some("b"));
         assert_eq!(only_new(&list(&["a"]), &list(&["a"])), None);
         assert_eq!(only_new(&list(&[]), &list(&["a", "b"])), None);
+    }
+
+    /// Partida do autor na v0.8.0: a Witch, última escolha, chegou junto com a troca, e o cartão dela virou outra Archer.
+    #[test]
+    fn last_pick_is_recognized_after_the_swap() {
+        let some = |c: &str| Some(c.to_string());
+        let mut order = vec![some("clockmaker"), some("spellbreaker"), some("gladiator"), some("archer"), None];
+        fill_order(&mut order, vec![(3, "archer".into()), (4, "witch".into())]);
+        assert_eq!(order[4], some("witch"));
+        let sizes: Vec<_> = order.iter().flatten().map(|c| (c.clone(), table_size(c).unwrap())).collect();
+        // O que o log mostrou no cartão 2 e nos que já tinham sido vistos.
+        assert_eq!(champ_by_size(&sizes, (137.0, 177.0)), some("witch"));
+        assert_eq!(champ_by_size(&sizes, (99.0, 135.0)), some("archer"));
+        assert_eq!(champ_by_size(&sizes, (137.0, 135.0)), some("spellbreaker"));
+        assert!(same_size(table_size("magic_knight").unwrap(), (99.149994, 171.0)));
+        // O desenho "?" não pode parecer nenhum campeão.
+        assert_eq!(champ_by_size(&sizes, (115.02936, 134.0)), None);
     }
 
     #[test]

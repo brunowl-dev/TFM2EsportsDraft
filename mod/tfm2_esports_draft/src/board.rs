@@ -865,7 +865,7 @@ fn splash_source(show: &Show, champ: &str, player: &str) -> String {
     {shades}
     #player:label {{ @"asset/base/style/main#bold_label"; {title} y: 78px; width: 400px; height: 26px; size: 18; color: #ffffff00; align_x: {align}; align_y: Center; text: "{player}"; ignore_event: true; }}
     #champ:label {{ @"asset/base/style/main#bold_label"; {title} y: 104px; width: 400px; height: 56px; size: 50; color: #ffffff00; align_x: {align}; align_y: Center; text: "{champ}"; ignore_event: true; }}
-    #rule:color {{ y: 166px; width: 0px; height: 3px; color: {accent}; ignore_event: true; }}
+    #rule:color {{ y: 166px; width: 0px; height: 3px; color: {accent}ff; ignore_event: true; }}
     {mark}
   }}
   #flash:color {{ width: 100%; height: 100%; color: #ffffff00; ignore_event: true; }}
@@ -875,6 +875,7 @@ fn splash_source(show: &Show, champ: &str, player: &str) -> String {
         title = font(theme::current().title),
         tint = format!("{}ff", theme::current().card[s][1]),
         pic = art_source("pic", CARD_W, &show.art),
+        accent = &accent[..7],
         champ = quoted(champ),
         player = quoted(player),
     )
@@ -1006,6 +1007,10 @@ mod tests {
             }
             assert_eq!(depth, 0, "{src}");
             assert_eq!(src.matches('"').count() % 2, 0, "{src}");
+            // Cor sem a transparência faz o jogo recusar o nó inteiro (visto na v0.8.0).
+            for word in src.split(|c: char| c.is_whitespace() || c == ';').filter(|w| w.starts_with('#') && !w.contains(':') && !w.contains('{')) {
+                assert!(word.len() == 9 && word[1..].chars().all(|c| c.is_ascii_hexdigit()), "{word} em {src}");
+            }
         }
     }
 
