@@ -114,6 +114,8 @@ struct State {
     /// Tamanho do desenho de cada cartão na última olhada, durante a troca.
     seen: [[(f32, f32); 5]; 2],
     swap: bool,
+    /// Cartão selecionado na troca, em cada lado, e desde quando.
+    selected: [Option<(usize, f32)>; 2],
     swap_rows: usize,
     /// Quantos registros de posição já foram para o log nesta tela.
     dumps: u32,
@@ -192,6 +194,17 @@ impl StableExtension for Client {
             }
         }
         if st.swap {
+            for s in 0..2 {
+                let selected = board::swap_selected(ctx, s);
+                if selected != st.selected[s].map(|(i, _)| i) {
+                    log_line(&format!("selecionado {}: {selected:?}", SIDES[s]));
+                    board::set_selected(ctx, s, selected);
+                    st.selected[s] = selected.map(|i| (i, t));
+                }
+                if let Some((i, since)) = st.selected[s] {
+                    board::animate_selected(ctx, s, i, t - since);
+                }
+            }
             for (s, slots) in st.slots.iter().enumerate() {
                 for (slot, champ) in slots.iter().zip(&st.champs[s]) {
                     board::hold_guess(ctx, slot, champ.as_ref().is_some_and(|c| self.art_of(c).is_some()));

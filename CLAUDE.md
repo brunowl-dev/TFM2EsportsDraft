@@ -3,9 +3,9 @@
 Ideia do autor (2026-12-26): a tela de escolha e banimento (ban/pick) do **Teamfight Manager 2** no estilo das transmissões
 de LoL, com o visual de cada liga, como o `../EsportsScoreboards` faz com a partida. Nome da pasta provisório.
 
-**Estado (2026-12-26, v0.4.6): instalada, ainda não vista no jogo.** O vídeo da v0.4.5 confirmou: artes ficam nos cartões durante as
-trocas do time do jogador, destaque depois da cartinha, volta à lista na vez dele e "Advanced Stats" no lugar. A v0.4.6 muda os cartões
-do adversário na troca e o botão "Matchups / Synergy". O que acontece vai para `%APPDATA%\TFM2EsportsDraft\mod.log` (`recusado` =
+**Estado (2026-12-26, v0.4.7): falta instalar (jogo aberto) e ver no jogo.** O vídeo da v0.4.6 confirmou as artes na troca dos dois lados e os
+botões dos outros mods no lugar; falta ver a troca depois de confirmada. A v0.4.7 acelera o destaque (o autor achou lento) e marca o
+cartão selecionado na troca. O que acontece vai para `%APPDATA%\TFM2EsportsDraft\mod.log` (`recusado` =
 propriedade que o jogo não aceitou; `posicoes` = onde cada nó ficou; `escolha ... sem par` = campeão não identificado).
 View Plus e `bp_board` devem ficar desligados. Repositório (público): https://github.com/brunowl-dev/TFM2EsportsDraft
 Ler o CLAUDE.md do `../EsportsScoreboards` para as regras da API, da letra nítida e do pixel art.
@@ -45,7 +45,7 @@ liberou rodar o `install.bat` quando for preciso.
 - **Nunca remover um nó com imagem de mod** (`ui_remove_node`): as outras imagens de mod na tela somem (visto no vídeo da v0.4.2;
   sem remover, na v0.4.5, nenhuma sumiu). Só esconder: uma imagem por campeão em cada cartão. Criar imagens não causa isso.
 - **Recorte da arte:** `rect` da própria imagem, em frações (0 a 1).
-- **Cartinha da escolha:** o jogo mostra uma no centro, que pousa no cartão em cerca de 1 s; o destaque começa aí (`LAND`). Ela não
+- **Cartinha da escolha:** o jogo mostra uma no centro, que some no cartão em cerca de 0,5 s; o destaque começa aí (`LAND`). Ela não
   é filha de `main`; não precisamos escondê-la.
 - Na troca, o jogo esconde a ordem do adversário ("?"). Os cartões ficam na ordem das escolhas, corrigida pelos palpites do Drafter's
   Toolbox (`drafters_toolkit_read`: nome ou tamanho do desenho) quando existem (`arrange`). Ele os tira das falas do analista, só em
@@ -53,6 +53,7 @@ liberou rodar o `install.bat` quando for preciso.
 - Na troca, o palco sai e só fica a tela de troca (pedido do autor).
 - Na troca, os campeões mudam de cartão. A API não diz quais; reconhecemos pelo tamanho do desenho do jogo, que varia por campeão. Dois
   do mesmo tamanho no time = desenho do jogo.
+- **Seleção na troca:** lida em `main.swap.<lado>_table.swap_slot_N.selected` (visível = selecionado; a confirmar pelo log, `selecionado`).
 - `layout_c` (interface grande) tem outra grade: o mod não faz nada nela, só avisa no log.
 
 ## O que o autor quer
@@ -110,7 +111,7 @@ Conferido nos arquivos do jogo; **nada testado no jogo**:
   Ele estava ligado junto com o `bp_board` em 2026-12-26: os dois mexem na mesma tela.
 - As artes do autor vêm do Pixel Base Game Illustration (3833392540): `BanPickIllust/<campeão>.png`, 1140x696.
 - Botões de outros mods em `main.bottom`: "Advanced Stats" (Drafter's Toolbox, `drafters_toolkit_adv_button`) e "Matchups / Synergy"
-  (Lane Rules, nome do nó no log). Os cartões os cobririam: `hold_buttons` os move.
+  (Lane Rules, `tfm2_matchup_btn`). Os cartões os cobririam: `hold_buttons` os move.
 - Draft Brain, Lane Lock e Drafter's Toolbox também atuam nessa fase: testar junto.
 
 ## Dúvidas para o primeiro protótipo

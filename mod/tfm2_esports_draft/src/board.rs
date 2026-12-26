@@ -25,18 +25,20 @@ const AWAY: f32 = 5000.0;
 
 // Tempos das animações, em segundos.
 pub const INTRO: f32 = 1.6;
-const OPEN: f32 = 0.45;
-const HOLD: f32 = 1.4;
-const CLOSE: f32 = 0.55;
+const OPEN: f32 = 0.25;
+const HOLD: f32 = 0.9;
+const CLOSE: f32 = 0.35;
 /// Destaque de uma escolha: a arte abre sobre os cinco cartões, fica, e se dissolve de volta no dela.
 pub const SPLASH: f32 = OPEN + HOLD + CLOSE;
 /// Quando a arte aberta começa a se dissolver.
 const PLACE: f32 = OPEN + HOLD;
 /// Depois da escolha, o jogo mostra uma cartinha no centro e a leva até o cartão. O destaque abre quando ela
-/// pousa (medido em vídeo).
-pub const LAND: f32 = 1.0;
+/// some (medido em vídeo, quadro a quadro).
+pub const LAND: f32 = 0.5;
 /// Brilho do cartão que acabou de receber um campeão.
-pub const LOCK: f32 = 1.2;
+pub const LOCK: f32 = 0.8;
+/// Quanto sobe o cartão selecionado na troca.
+const LIFT: f32 = 12.0;
 /// Faixas do degradê do cartão da vez.
 const TURN_BANDS: usize = 10;
 /// Reflexo que atravessa a arte: três faixas sobrepostas (posição, largura, opacidade).
@@ -136,6 +138,14 @@ fn card_source(s: usize, i: usize) -> String {
   #flash:color {{ width: 100%; height: 100%; color: #ffffff00; ignore_event: true; }}
   #scan:color {{ width: 100%; height: 3px; color: #ffffff00; ignore_event: true; }}
   {lock_frame}
+  #dim:color {{ width: 100%; height: 100%; color: #00000000; ignore_event: true; }}
+  #sel:empty {{
+    width: 100%; height: 100%; visible: false; ignore_event: true;
+    #glow:color {{ width: 100%; height: 100%; color: #ffffff00; ignore_event: true; }}
+    #frame:color {{ width: 100%; height: 100%; color: {GOLD}; stroke: 4; back_color: #00000000; ignore_event: true; }}
+    #tag:color {{ x: 50px; y: 0px; width: 60px; height: 24px; color: {GOLD}; ignore_event: true; }}
+    #text:label {{ @"asset/base/style/main#bold_label"; x: 50px; y: 0px; width: 60px; height: 24px; size: 14; color: #14161fff; align_x: Center; align_y: Center; text: "SWAP"; ignore_event: true; }}
+  }}
 }} "##,
         x = card_x(s, i),
         lane = LANES[i],
@@ -517,12 +527,41 @@ pub fn set_turn(ctx: &mut StableClient<'_>, active: Option<usize>, turn: &[Vec<b
     }
 }
 
+/// Cartão selecionado na troca. O jogo pinta o fundo do cartão dele, que deixamos transparente, e uma linha da
+/// tabela: é nela que lemos a seleção.
+pub fn swap_selected(ctx: &StableClient<'_>, s: usize) -> Option<usize> {
+    let on = |i: &usize| ctx.ui_visible(&format!("main.swap.{}_table.swap_slot_{i}.selected", SIDES[s])) == Some(true);
+    let mut rows = (0..5).filter(on);
+    match (rows.next(), rows.next()) {
+        (Some(i), None) => Some(i),
+        _ => None,
+    }
+}
+
+/// Quando a seleção muda: os outros cartões do time escurecem.
+pub fn set_selected(ctx: &mut StableClient<'_>, s: usize, selected: Option<usize>) {
+    for i in 0..5 {
+        let card = card(s, i);
+        ctx.ui_set_properties(&card, "y: 0px;");
+        ctx.ui_set_visible(&format!("{card}.sel"), selected == Some(i));
+        paint(ctx, &format!("{card}.dim"), "#000000", if selected.is_some_and(|k| k != i) { 0.55 } else { 0.0 });
+    }
+}
+
+/// O selecionado sobe e pulsa em dourado. `t` = segundos desde o clique.
+pub fn animate_selected(ctx: &mut StableClient<'_>, s: usize, i: usize, t: f32) {
+    let card = card(s, i);
+    ctx.ui_set_properties(&card, &format!("y: {}px;", -(LIFT * ease(t / 0.15)).round()));
+    let pulse = 0.5 + 0.5 * (t * std::f32::consts::TAU / 0.9).cos();
+    paint(ctx, &format!("{card}.sel.glow"), GOLD, 0.08 + 0.17 * pulse);
+}
+
 /// Campeão confirmado: clarão dourado, moldura e uma linha que desce. Em `t` = LOCK tudo já está apagado.
 pub fn animate_lock(ctx: &mut StableClient<'_>, s: usize, i: usize, t: f32) {
     let card = card(s, i);
-    paint(ctx, &format!("{card}.flash"), GOLD, 0.6 * (1.0 - ease(t / 0.7)));
-    paint(ctx, &format!("{card}.lock"), GOLD, 1.0 - smooth((t - 0.5) / (LOCK - 0.5)));
-    let k = smooth(t / 0.8);
+    paint(ctx, &format!("{card}.flash"), GOLD, 0.5 * (1.0 - ease(t / 0.45)));
+    paint(ctx, &format!("{card}.lock"), GOLD, 1.0 - smooth((t - 0.3) / (LOCK - 0.3)));
+    let k = smooth(t / 0.55);
     ctx.ui_set_properties(&format!("{card}.scan"), &format!("y: {}px; color: #ffffff{};", (k * (CARD_H - 3.0)).round(), hex(0.8 * (1.0 - k))));
 }
 
@@ -603,29 +642,29 @@ pub fn animate_splash(ctx: &mut StableClient<'_>, s: usize, i: usize, art: &str,
     paint(ctx, &format!("{root}.bg"), TINTS[s], alpha);
     ctx.ui_set_properties(&format!("{root}.pic"), &format!("width: {w}px; color: #ffffff{}; {}", hex(alpha), crop(w, splash_image(w, face, t))));
     // Reflexo que atravessa a arte logo depois de abrir.
-    let sweep = -200.0 + 1100.0 * smooth((t - 0.3) / 0.8);
+    let sweep = -200.0 + 1100.0 * smooth((t - 0.15) / 0.6);
     for (b, (dx, width, _)) in SWEEP.iter().enumerate() {
         let (from, to) = ((sweep + dx).clamp(0.0, w), (sweep + dx + width).clamp(0.0, w));
         ctx.ui_set_properties(&format!("{root}.w{b}"), &format!("x: {}px; width: {}px;", from.round(), (to - from).round()));
     }
-    paint(ctx, &format!("{root}.flash"), "#ffffff", 0.7 * (1.0 - ease(t / 0.4)));
+    paint(ctx, &format!("{root}.flash"), "#ffffff", 0.7 * (1.0 - ease(t / 0.25)));
     paint(ctx, &format!("{root}.frame"), GOLD, 0.9 * alpha);
 
     // Texto: entra deslizando, um depois do outro, e sai antes de a arte fechar.
     let out = smooth(close / 0.45);
-    let enter = |delay: f32| ease((t - 0.25 - delay) / 0.4) * (1.0 - out);
+    let enter = |delay: f32| ease((t - 0.12 - delay) / 0.25) * (1.0 - out);
     let dir = if s == 0 { -1.0 } else { 1.0 };
     let at = |k: f32| ([28.0, 372.0][s] + dir * 60.0 * (1.0 - k)).round();
     let text = format!("{root}.text");
-    ctx.ui_set_visible(&text, t > 0.25 && out < 1.0);
+    ctx.ui_set_visible(&text, t > 0.12 && out < 1.0);
     for b in 0..SHADES {
         paint(ctx, &format!("{text}.s{b}"), "#000000", 0.75 * (1.0 - b as f32 / SHADES as f32) * enter(0.0));
     }
-    for (node, color, delay) in [("player", COLORS[s], 0.0), ("champ", "#ffffff", 0.08)] {
+    for (node, color, delay) in [("player", COLORS[s], 0.0), ("champ", "#ffffff", 0.05)] {
         let k = enter(delay);
         ctx.ui_set_properties(&format!("{text}.{node}"), &format!("x: {}px; color: {color}{};", at(k), hex(k)));
     }
-    let rule = (180.0 * enter(0.16)).round();
+    let rule = (180.0 * enter(0.1)).round();
     ctx.ui_set_properties(&format!("{text}.rule"), &format!("x: {}px; width: {rule}px;", if s == 0 { 28.0 } else { 772.0 - rule }));
 }
 
@@ -655,7 +694,7 @@ mod tests {
         assert_eq!(splash_open(OPEN + 0.1), 1.0);
         assert_eq!(splash_open(PLACE), 1.0);
         assert!(splash_open(SPLASH) < 0.001);
-        for f in 0..=240 {
+        for f in 0..=150 {
             let t = f as f32 / 100.0;
             let w = CARD_W + (ROW_W - CARD_W) * splash_open(t);
             let (x, y, iw, ih) = splash_image(w, 0.2, t);
