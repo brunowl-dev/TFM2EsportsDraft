@@ -162,7 +162,8 @@ fn card_source(s: usize, i: usize) -> String {
     // Os textos deitados param 34 px antes do fim: ali o Lane Rules põe o botão "Details", do lado de dentro do cartão.
     let (names, rule) = if th.vertical {
         // O nome do campeão fica deitado: o jogo só o entrega como uma chave, que a própria label traduz.
-        let at = ["x: 44px; align_x: Left;", "x: 4px; align_x: Right;"][s];
+        // Nos vermelhos, na mesma margem do "Details" do Lane Rules, que fica embaixo.
+        let at = ["x: 44px; align_x: Left;", "x: 10px; align_x: Left;"][s];
         let letters: String = (0..LETTERS)
             .map(|n| format!(r##"#l{n}:label {{ @"asset/base/style/main#bold_label"; {} width: 44px; height: 30px; size: 20; color: #ffffffff; align_x: Left; align_y: Center; text: ""; ignore_event: true; }} "##, font(&format!("{}_vertical", th.font))))
             .collect();
@@ -389,7 +390,7 @@ pub fn hold_buttons(ctx: &mut StableClient<'_>, swap: bool) {
 pub fn hold_guess(ctx: &mut StableClient<'_>, s: usize, i: usize, slot: &str, art: bool, swap: bool) {
     let root = format!("{slot}.{GUESS}");
     let exists = ctx.ui_exists(&root);
-    let labelled = exists && [&root, &format!("{root}.pill")].iter().all(|n| ctx.ui_visible(n) == Some(true));
+    let labelled = guess_shown(ctx, slot);
     // Nas escolhas a etiqueta diz a rota; só na troca ela repete o nome do campeão.
     if swap {
         ctx.ui_set_visible(&format!("{}.champ", card(s, i)), !labelled);
@@ -653,6 +654,12 @@ pub fn hovered(ctx: &StableClient<'_>, slots: &[Vec<String>; 2]) -> Option<(usiz
 
 /// Nó em que o Drafter's Toolbox desenha o palpite dele no cartão do adversário.
 const GUESS: &str = "drafters_toolkit_read";
+
+/// A etiqueta do palpite está à vista.
+pub fn guess_shown(ctx: &StableClient<'_>, slot: &str) -> bool {
+    let root = format!("{slot}.{GUESS}");
+    [&root, &format!("{root}.pill")].iter().all(|n| ctx.ui_visible(n) == Some(true))
+}
 
 /// O palpite do Toolbox: nome escrito e tamanho do desenho. Antes de o adversário confirmar a troca, o jogo só
 /// mostra "?".

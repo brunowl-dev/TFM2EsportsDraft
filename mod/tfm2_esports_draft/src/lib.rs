@@ -556,6 +556,8 @@ impl Client {
             // Guardado: se os palpites sumirem, os cartões não voltam atrás.
             let expected = arrange(&st.order[s], &guesses);
             st.order[s] = expected.clone();
+            // Nos saves o jogo não esconde a ordem, e a arte contradizia a etiqueta: com etiqueta, vale o palpite.
+            let guessing = st.slots[s].iter().any(|slot| board::guess_shown(ctx, slot));
             let mut moved = 0;
             for i in 0..st.slots[s].len().min(5) {
                 let Some(size) = board::icon_size(ctx, &st.slots[s][i]) else { continue };
@@ -563,7 +565,7 @@ impl Client {
                 if std::mem::replace(&mut st.seen[s][i], size) != size {
                     continue;
                 }
-                let hidden = !st.sizes[s].iter().any(|(_, k)| same_size(*k, size));
+                let hidden = guessing || !st.sizes[s].iter().any(|(_, k)| same_size(*k, size));
                 st.lost[s] |= hidden;
                 let champ = if hidden { expected.get(i).cloned().flatten() } else { champ_at(&st.sizes[s], &st.champs[s], i, size, st.lost[s]) };
                 let redraw = st.redraw.contains(&(s, i));

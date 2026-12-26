@@ -3,8 +3,8 @@
 Ideia do autor (2026-12-26): a tela de escolha e banimento (ban/pick) do **Teamfight Manager 2** no estilo das transmissões
 de LoL, com o visual de cada liga, como o `../EsportsScoreboards` faz com a partida. Nome da pasta provisório.
 
-**Estado (2026-12-26, v0.11.1):** visto no jogo em vídeo até a v0.10.0 (visual Worlds, com e sem a fonte 8-bit): fontes, degradê, logo, nome em pé, artes nos bans, ban da vez
-mais claro, linha do turno, destaques, troca e etiqueta do Toolbox no topo do cartão. No save do autor (v0.11.0), o cronômetro foi lido ("30" no log), e a maestria quebrou os cartões: corrigido na v0.11.1, falta ver. Falta ver também o cronômetro na tela e os outros visuais. O que acontece vai para
+**Estado (2026-12-26, v0.11.2):** visto no jogo em vídeo até a v0.10.0 (visual Worlds, com e sem a fonte 8-bit): fontes, degradê, logo, nome em pé, artes nos bans, ban da vez
+mais claro, linha do turno, destaques, troca e etiqueta do Toolbox no topo do cartão. No save do autor (v0.11.1, visual CBLOL): cronômetro e cartões com maestria certos. Falta ver, da v0.11.2: nome do campeão à esquerda nos vermelhos em pé e a arte seguindo a etiqueta do Toolbox na troca. Faltam os outros visuais. O que acontece vai para
 `%APPDATA%\TFM2EsportsDraft\mod.log` (`recusado` = propriedade que o jogo não aceitou; `posicoes` = onde cada nó ficou; `troca ... None` =
 campeão não identificado; `desenho` = tamanho e posição do desenho).
 View Plus e `bp_board` devem ficar desligados. Repositório (público): https://github.com/brunowl-dev/TFM2EsportsDraft
@@ -81,7 +81,7 @@ liberou rodar o `install.bat` quando for preciso.
   Ban/Pick Showcase", leva junto a cena de entrada). O nosso destaque abre com ela e fica acima do escurecimento (`SPLASH_Z`). Não é nó
   de tela, e sim uma superfície de desenho (`banpick_showcase_card`); mover a câmera dela não faz nada (v0.4.9).
 - **Bans:** o jogo liga `<campeão>.ban` na grade; o lado é o de quem estava na vez (`in_turn`). Vários de uma vez = sem animação.
-- Na troca, o jogo esconde a ordem do adversário ("?"). Os cartões ficam na ordem das escolhas, corrigida pelos palpites do Drafter's
+- Na troca, o jogo esconde a ordem do adversário ("?") nas exibições, mas não nos saves; nos dois casos, a arte segue a etiqueta do Toolbox (`guess_shown`). Os cartões ficam na ordem das escolhas, corrigida pelos palpites do Drafter's
   Toolbox (`drafters_toolkit_read`: nome ou tamanho do desenho) quando existem (`arrange`). Ele os tira das falas do analista, só em
   inglês, e no vídeo da v0.4.5 eles sumiram no meio da troca.
 - Na troca, o palco sai e só fica a tela de troca (pedido do autor).
