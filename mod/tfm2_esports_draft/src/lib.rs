@@ -234,8 +234,8 @@ impl StableExtension for Client {
                 }
             }
             for (s, slots) in st.slots.iter().enumerate() {
-                for (slot, champ) in slots.iter().zip(&st.champs[s]) {
-                    board::hold_guess(ctx, slot, champ.as_ref().is_some_and(|c| self.art_of(c).is_some()));
+                for (i, (slot, champ)) in slots.iter().zip(&st.champs[s]).take(5).enumerate() {
+                    board::hold_guess(ctx, s, i, slot, champ.as_ref().is_some_and(|c| self.art_of(c).is_some()));
                 }
             }
         }

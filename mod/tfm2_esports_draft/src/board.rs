@@ -201,7 +201,7 @@ fn board_source() -> String {
     for (s, side) in SIDES.iter().enumerate() {
         let (x, c) = ((1920.0 - ROW_W) * s as f32, color(s));
         // Por cima dos bans do jogo: o ban da vez acende e o risco fica, como nas transmissões.
-        src += &gradient(&format!("ban_{side}"), "y: -60px; width: 54px; height: 54px; visible: false;", &format!("{c}20"), &format!("{c}e0"));
+        src += &gradient(&format!("ban_{side}"), "y: -60px; width: 54px; height: 54px; visible: false;", &format!("{c}ff"), &format!("{}ff", mix(c, "#ffffff", 0.65)));
         for i in 0..5 {
             src += &format!(r##"#slash_{side}_{i}:image {{ y: -60px; width: 54px; height: 54px; source: "asset/{MOD_ID}/ui/slash"; color: #ffffffa0; visible: false; ignore_event: true; }} "##);
         }
@@ -338,10 +338,13 @@ pub fn hold_buttons(ctx: &mut StableClient<'_>, swap: bool) {
 }
 
 /// Palpite do Toolbox no cartão do adversário: a porcentagem sai de cima do nome e, se já mostramos a nossa
-/// arte (`art`), o desenho dele sai da frente.
-pub fn hold_guess(ctx: &mut StableClient<'_>, slot: &str, art: bool) {
+/// arte (`art`), o desenho dele sai da frente. A etiqueta já diz o campeão: o nosso nome dá lugar a ela.
+pub fn hold_guess(ctx: &mut StableClient<'_>, s: usize, i: usize, slot: &str, art: bool) {
     let root = format!("{slot}.{GUESS}");
-    if !ctx.ui_exists(&root) {
+    let exists = ctx.ui_exists(&root);
+    let labelled = exists && [&root, &format!("{root}.pill")].iter().all(|n| ctx.ui_visible(n) == Some(true));
+    ctx.ui_set_visible(&format!("{}.champ", card(s, i)), !labelled);
+    if !exists {
         return;
     }
     ctx.ui_set_properties(&format!("{root}.pill"), "x: 6px; width: 148px;");
