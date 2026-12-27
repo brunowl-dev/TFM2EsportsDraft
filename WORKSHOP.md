@@ -11,7 +11,7 @@ A tela de escolha e banimento das transmissões de LoL dentro do Teamfight Manag
 [*][b]Palco[/b]: um botão troca a lista de campeões pelo palco, com os jogadores dos dois times sentados. Na sua vez, a lista volta sozinha.
 [*][b]Fase de troca[/b]: a arte acompanha o campeão quando ele muda de jogador.
 [*][b]Cores dos times[/b]: as vitórias na série usam a cor do logo de cada time do seu save. Em CBLOL, LCS, LEC e LCP, o visual inteiro também. Não gostou de uma? Troque no seletor, em "Cores dos times".
-[*][b]Idioma da liga[/b]: se quiser, LCK em coreano, LPL em chinês e CBLOL em português. É uma caixa no seletor.
+[*][b]Idioma da liga[/b]: se quiser, LCK em coreano, LPL em chinês e CBLOL em português. Os nomes dos campeões continuam os do jogo. É uma caixa no seletor.
 [*][b]Fonte 8-bit[/b]: opcional, em qualquer visual.
 [*][b]Crie o seu[/b]: escolha as cores, a fonte e o logo. Reinicie o jogo depois de pôr um logo novo.
 [/list]
@@ -55,7 +55,7 @@ The LoL broadcast ban/pick screen inside Teamfight Manager 2.
 [*][b]Stage[/b]: a button swaps the champion list for the stage, with the players of both teams in their seats. On your turn, the list comes back by itself.
 [*][b]Swap phase[/b]: the art follows each champion when it moves to another player.
 [*][b]Team colors[/b]: series wins use the color of each team's logo in your save. In CBLOL, LCS, LEC and LCP, so does the whole look. Change any of them in the picker, under "Team colors".
-[*][b]League language[/b]: optionally, LCK in Korean, LPL in Chinese and CBLOL in Portuguese. It is a checkbox in the picker.
+[*][b]League language[/b]: optionally, LCK in Korean, LPL in Chinese and CBLOL in Portuguese. Champion names stay as they are in the game. It is a checkbox in the picker.
 [*][b]8-bit font[/b]: optional, on any look.
 [*][b]Make your own[/b]: pick the colors, the font and the logo. Restart the game after adding a new logo.
 [/list]

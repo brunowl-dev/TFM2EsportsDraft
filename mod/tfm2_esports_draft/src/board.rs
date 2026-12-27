@@ -182,13 +182,13 @@ fn card_source(s: usize, i: usize) -> String {
         (
             format!(r##"#champ:label {{ @"asset/base/style/main#label"; {} {at} y: 190px; width: 112px; height: 22px; color: #ffffffc0; align_y: Center; text: ""; ignore_event: true; }}
   #name:label {{ @"asset/base/style/main#bold_label"; {} x: 4px; y: 160px; width: 152px; height: 30px; size: 18; color: #ffffffff; align_x: Center; align_y: Center; text: ""; ignore_event: true; }}
-  #letters:empty {{ x: {}px; {full} ignore_event: true; {letters} }}"##, lang::small(14), font(th.font), [6, 153 - th.size * 115 / 100][s]),
+  #letters:empty {{ x: {}px; {full} ignore_event: true; {letters} }}"##, th.small(14), font(th.font), [6, 153 - th.size * 115 / 100][s]),
             String::new(),
         )
     } else {
         (
             format!(r##"#champ:label {{ @"asset/base/style/main#label"; {} x: 4px; y: 160px; width: 152px; height: 22px; color: #ffffffc0; align_x: Center; align_y: Center; text: ""; ignore_event: true; }}
-  #name:label {{ @"asset/base/style/main#bold_label"; {} x: 4px; y: 180px; width: 152px; height: 30px; size: {}; color: #ffffffff; align_x: Center; align_y: Center; text: ""; ignore_event: true; }}"##, lang::small(14), font(th.font), th.size),
+  #name:label {{ @"asset/base/style/main#bold_label"; {} x: 4px; y: 180px; width: 152px; height: 30px; size: {}; color: #ffffffff; align_x: Center; align_y: Center; text: ""; ignore_event: true; }}"##, th.small(14), font(th.font), th.size),
             format!("#rule:color {{ x: 64px; y: 212px; width: 32px; height: 2px; color: {color}ff; ignore_event: true; }}"),
         )
     };
@@ -1115,7 +1115,7 @@ fn splash_source(show: &Show, champ: &str, player: &str) -> String {
         // O nome do jogador não é traduzido.
         player_font = if ban { lang::font(th.title, 18, 16) } else { format!("{} size: {};", font(th.title), th.px(18, 16)) },
         // 16 letras em 400 px.
-        champ_font = lang::font(th.title, 50, 24),
+        champ_font = format!("{} size: {};", font(th.title), th.px(50, 24)),
         tint = format!("{}ff", theme::current().card[s][1]),
         pic = art_source("pic", CARD_W, &show.art),
         accent = &accent[..7],

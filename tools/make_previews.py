@@ -1,7 +1,7 @@
 """Imagens da página do Workshop: previews/<visual>.jpg, previews/visuais.jpg e a capa, mod/tfm2_esports_draft/preview.png.
 São montagens, e não prints do jogo: os nós que o mod cria (impressos pelo teste `sources_are_well_formed`), desenhados em HTML com
 as imagens, fontes e medidas do mod. As logos dos times vêm do save (%APPDATA%/TFM2EsportsDraft/teams), os ícones de rota, do
-bundle do jogo, e as artes, do pacote do autor (../PixelIllustrations), que não vai no mod.
+bundle do jogo, e as artes, da cópia local do pacote de Oppi/Meoewi e Leef (../PixelIllustrations), que não vai no mod.
 
 Uso: python tools/make_previews.py   (depois de abrir um save com o mod, que grava as logos)
 """
@@ -18,7 +18,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 MOD = ROOT / "mod/tfm2_esports_draft"
-ART = ROOT.parent / "PixelIllustrations/mod/pixel_illustrations_complete/BanPickIllust"
+ART = ROOT.parent / "PixelIllustrations/pacote_original"
 DATA = Path(os.environ["APPDATA"]) / "TFM2EsportsDraft"
 BUNDLE = r"C:\Program Files (x86)\Steam\steamapps\common\Teamfight Manager2\bundle.game_data"
 EDGE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
@@ -61,7 +61,6 @@ def rows(path):
 head, *body = rows(MOD / "src/themes.tsv")
 themes = {r[0]: dict(zip(head, r)) for r in body}
 teams = {r[0]: (r[1], uri((DATA / f"teams/{r[2]}.png").read_bytes())) for r in rows(DATA / "teams.tsv") if r[0] in ROSTERS}
-names = {r[0]: r[1:] for r in rows(MOD / "src/names.tsv")}
 letters = {(r[0], chr(int(r[1]))): int(r[2]) / 1000 for r in rows(MOD / "src/vertical.tsv")}
 faces = re.search(r'FACES: &str = "([^"]*)"', (MOD / "src/art.rs").read_text(encoding="utf8"))[1].split()
 faces = {k: int(v) / 100 for k, v in zip(faces[::2], faces[1::2])}
@@ -136,7 +135,9 @@ def draw(node, full_w, full_h, path, change):
 
 
 def art(champ, w, h, rect):
-    return f'<div style="left:0;top:0;width:{w}px;height:{h}px;{image((ART / f"{champ}.png").as_uri(), {"rect": rect}, w, h)}"></div>'
+    path = ART / f"{champ}.png"
+    assert path.exists(), f"falta a arte {path}"
+    return f'<div style="left:0;top:0;width:{w}px;height:{h}px;{image(path.as_uri(), {"rect": rect}, w, h)}"></div>'
 
 
 def scene(id, blue, red):
@@ -195,7 +196,7 @@ def scene(id, blue, red):
             if champ:
                 full, high = 410, 410 * 696 / 1140
                 left = -max(160 - full, min(0, 80 - faces[champ] * full)) / full
-                text = names[champ][list(WORDS).index(look)] if local else champ.replace("_", " ").title()
+                text = champ.replace("_", " ").title()
                 change |= {f"{card}.picked": {"visible": "true"}, f"{card}.pos": {"visible": "false"}, f"{card}.champ": {"text": text},
                            f"{card}.art": {"html": art(champ, 160, 250, f"x: {left}; y: 0; w: {160 / full}; h: {min(1, 250 / high)};")}}
     extra += f'<div style="left:805px;top:8px;width:310px;height:30px;text-align:center;font:16px/30px F_{small};color:#e8e8e8">Grand Final</div>'

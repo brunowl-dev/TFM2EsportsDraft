@@ -1,5 +1,5 @@
-//! Idioma da liga: com a opção ligada no seletor (`local=1`), as nossas palavras e os nomes dos campeões saem em coreano na
-//! LCK, chinês na LPL e português no CBLOL. Os torneios internacionais e as outras ligas ficam em inglês.
+//! Idioma da liga: com a opção ligada no seletor (`local=1`), as nossas palavras saem em coreano na LCK, chinês na LPL
+//! e português no CBLOL. Os nomes dos campeões são sempre os do jogo (pedido do autor). Os torneios internacionais e as outras ligas ficam em inglês.
 
 use crate::theme::{self, PIXEL, PIXEL_SMALL};
 
@@ -26,13 +26,6 @@ fn column() -> Option<usize> {
 pub fn say(english: &'static str) -> &'static str {
     let words = WORDS.iter().find(|w| w[0] == english);
     column().zip(words).map_or(english, |(c, w)| w[c])
-}
-
-/// Nome do campeão, dos textos do jogo (tools/unique_sizes.py). None = vale o do jogo: opção desligada ou campeão de um mod.
-pub fn champ(id: &str) -> Option<&'static str> {
-    let c = column()?;
-    let row = include_str!("names.tsv").lines().find(|l| l.split('\t').next() == Some(id))?;
-    row.split('\t').nth(c).filter(|n| !n.is_empty())
 }
 
 /// Fonte e tamanho de um texto que pode ser traduzido: as do visual não têm coreano nem chinês.
@@ -67,9 +60,7 @@ mod tests {
     }
 
     #[test]
-    fn every_champion_has_the_three_names() {
-        let rows: Vec<Vec<&str>> = include_str!("names.tsv").lines().map(|l| l.split('\t').collect()).collect();
-        assert!(rows.len() > 50 && rows.iter().all(|r| r.len() == 4 && r.iter().all(|c| !c.is_empty())));
+    fn the_translated_fonts_exist() {
         for f in ["korean", "chinese"] {
             assert!(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("font/set/{f}.font_set")).exists());
         }

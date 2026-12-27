@@ -457,11 +457,6 @@ fn champ_name(ctx: &StableClient<'_>, champ: &str) -> String {
     ctx.ui_text(&format!("{GRID}.{champ}.name")).unwrap_or_default().trim().to_string()
 }
 
-/// O nome que mostramos: no idioma da liga, se for o caso, ou no do jogo.
-fn shown_name(ctx: &StableClient<'_>, champ: &str) -> String {
-    lang::champ(champ).map_or_else(|| champ_name(ctx, champ), String::from)
-}
-
 fn spawn_buttons(ctx: &mut StableClient<'_>) {
     for (node, text, to_stage) in BUTTONS {
         let source = format!(
@@ -601,7 +596,7 @@ impl Client {
                     continue;
                 }
                 log_line(&format!("escolha {side} {i}: {champ}"));
-                let name = shown_name(ctx, &champ);
+                let name = champ_name(ctx, &champ);
                 board::set_pick(ctx, s, i, true, &name);
                 let art = self.art_of(&champ);
                 if let Some(art) = art {
@@ -631,7 +626,7 @@ impl Client {
             board::set_ban_art(ctx, x, art);
         }
         let show = board::Show { side: s, card: None, art: art.to_string() };
-        st.splash[s].push(Splash { show, champ: shown_name(ctx, champ), start: t, open: false, placed: true });
+        st.splash[s].push(Splash { show, champ: champ_name(ctx, champ), start: t, open: false, placed: true });
     }
 
     fn art_of(&self, champ: &str) -> Option<&str> {
@@ -678,7 +673,7 @@ impl Client {
                 }
                 st.redraw.retain(|r| *r != (s, i));
                 log_line(&format!("troca {} {i}: {champ:?} {size:?}", SIDES[s]));
-                let name = champ.as_ref().map(|c| shown_name(ctx, c)).unwrap_or_default();
+                let name = champ.as_ref().map(|c| champ_name(ctx, c)).unwrap_or_default();
                 board::set_pick(ctx, s, i, true, &name);
                 board::set_art(ctx, s, i, &st.slots[s][i], champ.as_ref().and_then(|c| self.art_of(c)));
                 st.champs[s][i] = champ;

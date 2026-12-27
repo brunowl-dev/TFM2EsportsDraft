@@ -3,6 +3,8 @@
 Ideia do autor (2026-12-26): a tela de escolha e banimento (ban/pick) do **Teamfight Manager 2** no estilo das transmissões
 de LoL, com o visual de cada liga, como o `../EsportsScoreboards` faz com a partida. Nome da pasta provisório.
 
+**v0.14.1 (2026-12-27):** os nomes dos campeões são sempre os do jogo, também com o idioma da liga ligado (pedido do autor). O autor testou no jogo (CBLOL) e aprovou; falta ver LCK e LPL, onde a fonte dos nomes também mudou.
+
 **v0.14.0 (2026-12-26):** acha o rosto em qualquer pacote de arte (`focus.rs`, abaixo). Falta ver no jogo com um pacote que não seja o do autor
 (log: `rostos: N de N artes em X ms`; com o dele não aparece, porque os rostos estão na tabela).
 
@@ -74,9 +76,9 @@ liberou rodar o `install.bat` quando for preciso.
   aparece. No log: `cronometro`.
 
 - **Idioma da liga** (pedido do autor, v0.13.0): caixa no seletor, `local=1`, desligada por padrão. LCK em coreano, LPL em chinês, CBLOL em
-  português (`lang.rs`): fases, "BANNED", "SWAP" e nomes dos campeões, que saem dos textos do jogo (`src/names.tsv`, de `unique_sizes.py`, fora
-  do git; sem ele não compila). Internacionais e as outras ligas ficam em inglês. Nas referências, LCK e LPL usam **inglês** no placar, e só
-  o CBLOL mistura ("LADO AZUL"). Os textos do próprio jogo ("Bo1", nome da partida) seguem o idioma dele. O português do jogo não traduz todos os campeões.
+  português (`lang.rs`): fases, "BANNED" e "SWAP". **Os nomes dos campeões não mudam**: são sempre os do jogo (decidido pelo autor em
+  2026-12-27). Internacionais e as outras ligas ficam em inglês. Nas referências, LCK e LPL usam **inglês** no placar, e só
+  o CBLOL mistura ("LADO AZUL"). Os textos do próprio jogo ("Bo1", nome da partida) seguem o idioma dele.
 - **Acabamento** (v0.13.0): sombra do lado do nome em pé (`shade_<lado>.png`), divisórias inteiras nesses visuais, linha embaixo no CBLOL, e na
   LEC o degradê contínuo entre os cartões (`fade_<lado>.png`) e névoa (`fog.png`): imagens de 800 px, e cada cartão mostra um quinto.
 
