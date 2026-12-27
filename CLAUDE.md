@@ -82,6 +82,7 @@ liberou rodar o `install.bat` quando for preciso.
 
 ## Publicar no Workshop
 
+- **Publicado em 2026-12-26 (v0.14.0):** https://steamcommunity.com/sharedfiles/filedetails/?id=3864019822
 - Texto da página: `WORKSHOP.md`. `install.bat`, depois `package.bat`: monta `dist/tfm2_esports_draft/`, sem os `logo_user_*`. É essa pasta que vai no
   `TFM2ModUploader.exe` (pasta do jogo). Quem envia é o autor.
 - O uploader grava `mod.workshop_id` na pasta enviada. Rodar `package.bat` de novo o traz para `mod/`: commitar. Sem ele, a próxima
