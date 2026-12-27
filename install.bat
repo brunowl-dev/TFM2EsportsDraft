@@ -25,6 +25,8 @@ if not exist "mod\mod-api-stable" (
 rem As medidas saem dos arquivos do jogo instalado: refazer sempre, porque uma atualizacao pode muda-las.
 python tools\unique_sizes.py "%GAME%\bundle.game_data" || exit /b 1
 
+rem Sem isto, a DLL publicada levaria o caminho da pasta do usuario do Windows.
+set CARGO_ENCODED_RUSTFLAGS=--remap-path-prefix=%USERPROFILE%=~
 pushd mod\tfm2_esports_draft
 cargo test --quiet || (popd & exit /b 1)
 cargo build --release || (popd & exit /b 1)
