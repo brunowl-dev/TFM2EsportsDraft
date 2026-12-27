@@ -18,7 +18,7 @@ A tela de escolha e banimento das transmissões de LoL dentro do Teamfight Manag
 
 [b]Como usar[/b]: ative o mod, abra o [i]TFM2DraftPicker.exe[/i] na pasta do mod (dentro de steamapps\workshop\content\3009300) e clique em um visual. Ele vale a partir do próximo draft, sem reiniciar o jogo.
 
-[b]As ilustrações das imagens não vêm no mod, e ele funciona sem elas.[/b] Para ter artes assim, recomendo assinar também o Pixel Base Game Illustration, de Oppi/Meoewi e Leef: https://steamcommunity.com/sharedfiles/filedetails/?id=3833392540 E, para os 8 campeões que faltam nele, o meu complemento: Pixel Base Game Illustration - Missing Champions (Add-on).
+[b]As ilustrações das imagens não vêm no mod, e ele funciona sem elas.[/b] Para ter artes assim, recomendo assinar também o Pixel Base Game Illustration, de Oppi/Meoewi e Leef: https://steamcommunity.com/sharedfiles/filedetails/?id=3833392540 E, para os 8 campeões que faltam nele, o meu complemento: Pixel Base Game Illustration - Missing Champions (Add-on): https://steamcommunity.com/sharedfiles/filedetails/?id=3864023705
 
 [b]Não use junto com[/b]
 [list]
@@ -62,7 +62,7 @@ The LoL broadcast ban/pick screen inside Teamfight Manager 2.
 
 [b]How to use[/b]: enable the mod, open [i]TFM2DraftPicker.exe[/i] in the mod folder (inside steamapps\workshop\content\3009300) and click a look. It applies from the next draft on, with no restart.
 
-[b]The illustrations in the images are not included, and the mod works without them.[/b] For art like that, I recommend also subscribing to Pixel Base Game Illustration, by Oppi/Meoewi and Leef: https://steamcommunity.com/sharedfiles/filedetails/?id=3833392540 And, for the 8 champions it does not have, my add-on: Pixel Base Game Illustration - Missing Champions (Add-on).
+[b]The illustrations in the images are not included, and the mod works without them.[/b] For art like that, I recommend also subscribing to Pixel Base Game Illustration, by Oppi/Meoewi and Leef: https://steamcommunity.com/sharedfiles/filedetails/?id=3833392540 And, for the 8 champions it does not have, my add-on: Pixel Base Game Illustration - Missing Champions (Add-on): https://steamcommunity.com/sharedfiles/filedetails/?id=3864023705
 
 [b]Do not use with[/b]
 [list]
