@@ -3,6 +3,9 @@
 Ideia do autor (2026-12-26): a tela de escolha e banimento (ban/pick) do **Teamfight Manager 2** no estilo das transmissões
 de LoL, com o visual de cada liga, como o `../EsportsScoreboards` faz com a partida. Nome da pasta provisório.
 
+**v0.14.0 (2026-12-26):** acha o rosto em qualquer pacote de arte (`focus.rs`, abaixo). Falta ver no jogo com um pacote que não seja o do autor
+(log: `rostos: N de N artes em X ms`; com o dele não aparece, porque os rostos estão na tabela).
+
 **v0.13.0 (2026-12-26):** menos travadas, idioma da liga e acabamento (seções abaixo). O autor viu no jogo a LCK em coreano e aprovou: média de
 0,35 ms por quadro, pior 1,3 ms, montagem 7 ms. Falta ver: palco, LEC, e a busca no save (`serie: save` não apareceu nesse teste).
 
@@ -110,7 +113,11 @@ liberou rodar o `install.bat` quando for preciso.
 - `players.rs`: bonecos sentados, montados com as peças do jogo e a aparência de cada jogador no save, em retângulos de cor.
 - `art.rs`: arte dos campeões. **Requisito do autor (2026-12-26)**: o cartão usa a arte que o jogador instalou ou a nativa, nunca uma
   nossa. Procura a pasta `BanPickIllust` em qualquer mod ligado (`config/game/mods.json`): é a convenção do View Plus.
-  O recorte é centrado no rosto (`FACES`, medido para o pacote do autor e o original); em outro pacote, no meio.
+  O recorte é centrado no rosto: na tabela `FACES` (medida para o pacote do autor e o original; mudou uma arte, remedir) ou, em
+  outro pacote, pelo `focus.rs`. A imagem pode ter qualquer proporção.
+- `focus.rs` (pedido do autor: "sempre centralizar"): procura o rosto ao abrir o jogo, em segundo plano. Os 52 pesos de `focus.txt` são uma
+  regressão ajustada nos rostos do pacote do autor; o `bp_board` serviu só de prova. Resultado: 95% dos rostos dentro do cartão nele (no meio,
+  11%). Erros conhecidos: robôs, armaduras e monstros. Conferir uma pasta a olho: teste `crops_of_a_folder`, em `board.rs`.
   `ModData\illust` (imagens soltas do View Plus) não serve: não é pasta de mod.
 - Quem escolheu o quê: o número que o jogo mostra na grade é a ordem da escolha, e os cartões se enchem nessa ordem.
 - **Nunca remover um nó com imagem de mod** (`ui_remove_node`): as outras imagens de mod na tela somem (visto no vídeo da v0.4.2;

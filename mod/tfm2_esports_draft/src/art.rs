@@ -3,6 +3,11 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::Instant;
+
+use crate::focus::{self, Focus};
+use crate::log_line;
 
 const FOLDER: &str = "BanPickIllust";
 
@@ -19,16 +24,40 @@ lightning_mage 56 longear 58 magic_knight 57 mistguide 56 monk 54 necromancer 48
 plague_doctor 57 planemage 55 poison_dart_hunter 39 pole_warrior 40 priest 39 prisoner 54 pyromancer 60 pythoness 56 sand_mage 63
 shadowmancer 57 shield_bearer 43 siege_breaker 67 soldier 39 spellbreaker 45 spirit_caller 57 squirrel 44 strongman 55 swordman 64
 swordsman 64 tale 66 taoist 72 vampire 62 voidling 54 voodoo_shaman 52 werewolf 75 whip_master 56 white_mage 53 wind_mage 41 witness 52
-clockmaker 47 enchanter 55 goblin 46 gorgon 50 mimic 52 octopus_general 50 scarecrow 48 skeleton 46 witch 51";
+clockmaker 58 enchanter 55 goblin 42 gorgon 42 mimic 52 octopus_general 58 scarecrow 56 skeleton 62 witch 52";
 
-/// Centro do rosto na largura da imagem (0 a 1). Em artes que não conhecemos, o meio.
-pub fn face(source: &str) -> f32 {
-    let measured = MEASURED.iter().any(|p| source.starts_with(p)).then(|| source.rsplit('/').next()).flatten().and_then(|champ| {
-        let mut words = FACES.split_whitespace();
-        words.find(|w| w.eq_ignore_ascii_case(champ))?;
-        words.next()?.parse::<f32>().ok()
+/// Proporção das artes medidas: 1140x696.
+const USUAL: f32 = 1140.0 / 696.0;
+
+/// Rostos achados nas artes que não estão na tabela: caminho no jogo -> onde está.
+static FOUND: Mutex<Option<HashMap<String, Focus>>> = Mutex::new(None);
+
+/// Onde fica o rosto: medido por nós, achado pelo `focus` ou, enquanto ele não termina, no meio.
+pub fn face(source: &str) -> Focus {
+    let found = || FOUND.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.get(source).copied();
+    let x = measured(source);
+    x.map(|x| Focus { x, y: None, aspect: USUAL }).or_else(found).unwrap_or(Focus { x: 0.5, y: None, aspect: USUAL })
+}
+
+fn measured(source: &str) -> Option<f32> {
+    let champ = MEASURED.iter().any(|p| source.starts_with(p)).then(|| source.rsplit('/').next())??;
+    let mut words = FACES.split_whitespace();
+    words.find(|w| w.eq_ignore_ascii_case(champ))?;
+    Some(words.next()?.parse::<f32>().ok()? / 100.0)
+}
+
+/// Procura os rostos em segundo plano: são uns 20 ms por arte, e o draft demora bem mais que isso para abrir.
+fn search(files: Vec<(String, PathBuf)>) {
+    std::thread::spawn(move || {
+        let (t0, total) = (Instant::now(), files.len());
+        let mut found = 0;
+        for (source, path) in files {
+            let Some(focus) = std::fs::read(&path).ok().and_then(|png| focus::find(&png)) else { continue };
+            found += 1;
+            FOUND.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(source, focus);
+        }
+        log_line(&format!("rostos: {found} de {total} artes em {} ms", t0.elapsed().as_millis()));
     });
-    measured.unwrap_or(50.0) / 100.0
 }
 
 /// Nome do campeão em minúsculas -> caminho da imagem no jogo.
@@ -39,10 +68,16 @@ pub fn find() -> Art {
     let Some(game) = std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from)) else {
         return Art::new();
     };
-    find_in(&game)
+    let files = find_in(&game);
+    let unknown: Vec<_> = files.values().filter(|(source, _)| measured(source).is_none()).cloned().collect();
+    if !unknown.is_empty() {
+        search(unknown);
+    }
+    files.into_iter().map(|(champ, (source, _))| (champ, source)).collect()
 }
 
-fn find_in(game: &Path) -> Art {
+/// Campeão -> caminho no jogo e no disco.
+fn find_in(game: &Path) -> HashMap<String, (String, PathBuf)> {
     let enabled = enabled_mods(&std::fs::read_to_string(game.join("config/game/mods.json")).unwrap_or_default());
     // <steamapps>/common/<jogo> -> <steamapps>/workshop/content/<id do jogo>
     let workshop = game.join("../../workshop/content/3009300");
@@ -52,7 +87,7 @@ fn find_in(game: &Path) -> Art {
             by_mod.insert(id, dir);
         }
     }
-    let mut art = Art::new();
+    let mut art = HashMap::new();
     // Na ordem da lista do jogo: com dois mods de arte, vale o último.
     for id in enabled {
         let Some(dir) = by_mod.get(&id) else { continue };
@@ -60,7 +95,7 @@ fn find_in(game: &Path) -> Art {
             let path = file.path();
             if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("png")) {
                 if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-                    art.insert(stem.to_lowercase(), format!("asset/{id}/{FOLDER}/{stem}"));
+                    art.insert(stem.to_lowercase(), (format!("asset/{id}/{FOLDER}/{stem}"), path.clone()));
                 }
             }
         }
@@ -103,10 +138,10 @@ mod tests {
 
     #[test]
     fn knows_faces_only_of_the_measured_pack() {
-        assert_eq!(face("asset/Pixel_Base_Game_Illustration/BanPickIllust/Panda"), 0.24);
-        assert_eq!(face("asset/Pixel_Base_Game_Illustration/BanPickIllust/novo"), 0.5);
-        assert_eq!(face("asset/pixel_illustrations_complete/BanPickIllust/goblin"), 0.46);
-        assert_eq!(face("asset/Outro/BanPickIllust/panda"), 0.5);
+        assert_eq!(face("asset/Pixel_Base_Game_Illustration/BanPickIllust/Panda").x, 0.24);
+        assert_eq!(face("asset/Pixel_Base_Game_Illustration/BanPickIllust/novo").x, 0.5);
+        assert_eq!(face("asset/pixel_illustrations_complete/BanPickIllust/goblin").x, 0.42);
+        assert_eq!(face("asset/Outro/BanPickIllust/panda").x, 0.5);
         assert!(FACES.split_whitespace().skip(1).step_by(2).all(|n| n.parse::<u8>().is_ok_and(|n| n < 100)));
     }
 

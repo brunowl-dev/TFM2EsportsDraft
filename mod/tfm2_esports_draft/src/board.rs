@@ -5,6 +5,7 @@
 
 use mod_api_stable::StableClient;
 
+use crate::focus::Focus;
 use crate::theme::{self, font, mix};
 use crate::{art, lang, log_line, set, stage, MOD_ID, SIDES};
 
@@ -762,14 +763,19 @@ pub fn toolbox_guess(ctx: &StableClient<'_>, slot: &str) -> Option<(String, (f32
     Some((ctx.ui_text(&format!("{root}.pill.lane")).unwrap_or_default(), size))
 }
 
-/// Recorte da arte para um quadro de largura `w`: posição e tamanho da imagem (1140x696), indo do cartão em
-/// pé (w = 160) à arte aberta (w = 800) sem salto. `face` é o centro do rosto na largura (0 a 1).
-fn art_rect(w: f32, face: f32) -> (f32, f32, f32, f32) {
+/// Recorte da arte para um quadro de largura `w`: posição e tamanho da imagem, indo do cartão em pé (w = 160) à
+/// arte aberta (w = 800) sem salto. A imagem pode ter qualquer proporção: sempre cobre o quadro, sem esticar.
+fn art_rect(w: f32, face: Focus) -> (f32, f32, f32, f32) {
     let k = ((w - CARD_W) / (ROW_W - CARD_W)).clamp(0.0, 1.0);
-    let iw = 410.0 + (ROW_W - 410.0) * k;
-    let ih = iw * 696.0 / 1140.0;
-    // Sobra altura: corta quase tudo embaixo, porque o rosto fica no alto.
-    ((w / 2.0 - face * iw).clamp(w - iw, 0.0), -(ih - CARD_H).max(0.0) * 0.08, iw, ih)
+    let [closed, open] = [CARD_W, ROW_W].map(|w| w.max(CARD_H * face.aspect));
+    let iw = closed + (open - closed) * k;
+    let ih = iw / face.aspect;
+    // Rosto um pouco acima do meio. Sem saber a altura dele, corta quase tudo embaixo, porque costuma ficar no alto.
+    let y = match face.y {
+        Some(y) => (CARD_H * 0.42 - y * ih).clamp((CARD_H - ih).min(0.0), 0.0),
+        None => -(ih - CARD_H).max(0.0) * 0.08,
+    };
+    ((w / 2.0 - face.x * iw).clamp((w - iw).min(0.0), 0.0), y, iw, ih)
 }
 
 /// Pedaço da imagem que aparece no quadro de largura `w`, em frações dela: é assim que o jogo recorta.
@@ -778,12 +784,18 @@ fn crop(w: f32, (x, y, iw, ih): (f32, f32, f32, f32)) -> String {
     format!("rect: {{ x: {:.6}; y: {:.6}; w: {:.6}; h: {:.6}; }}", (-x / iw).max(0.0), (-y / ih).max(0.0), (w / iw).min(1.0), (CARD_H / ih).min(1.0))
 }
 
+/// Quadrado em volta do rosto, em frações da imagem: 330 px em uma de 1140x696.
+fn face_rect(face: Focus) -> (f32, f32, f32, f32) {
+    let side = 330.0 / 696.0 * face.aspect.min(1.0);
+    let (w, h) = (side / face.aspect, side);
+    let top = face.y.map_or(0.05, |y| (y - h / 2.0).clamp(0.0, 1.0 - h));
+    ((face.x - w / 2.0).clamp(0.0, 1.0 - w), top, w, h)
+}
+
 /// O rosto em um quadrado de 54 px, para os bans.
 fn face_source(id: &str, x: f32, source: &str) -> String {
-    // Lado do recorte, em frações da imagem de 1140x696.
-    let (w, h) = (330.0 / 1140.0, 330.0 / 696.0);
-    let left = (art::face(source) - w / 2.0).clamp(0.0, 1.0 - w);
-    format!(r##"{id}:image {{ x: {x}px; width: 54px; height: 54px; source: "{source}"; rect: {{ x: {left:.6}; y: 0.05; w: {w:.6}; h: {h:.6}; }} color: #d0d0d0ff; ignore_event: true; }}"##)
+    let (left, top, w, h) = face_rect(art::face(source));
+    format!(r##"{id}:image {{ x: {x}px; width: 54px; height: 54px; source: "{source}"; rect: {{ x: {left:.6}; y: {top:.6}; w: {w:.6}; h: {h:.6}; }} color: #d0d0d0ff; ignore_event: true; }}"##)
 }
 
 /// Arte do banido sobre o quadrado do jogo que está em `x`. Nunca é removida: ver `set_art`.
@@ -1118,7 +1130,7 @@ fn splash_open(t: f32, place: f32) -> f32 {
 }
 
 /// Posição e tamanho da imagem no quadro de largura `w`, com o zoom que assenta enquanto ela fica aberta.
-fn splash_image(w: f32, face: f32, t: f32, place: f32) -> (f32, f32, f32, f32) {
+fn splash_image(w: f32, face: Focus, t: f32, place: f32) -> (f32, f32, f32, f32) {
     let (x, y, iw, ih) = art_rect(w, face);
     let zoom = 1.0 + 0.1 * (1.0 - ease(t / place));
     let (cx, cy) = (w / 2.0, CARD_H / 2.0);
@@ -1190,14 +1202,64 @@ mod tests {
 
     #[test]
     fn art_always_covers_the_frame() {
-        for face in [0.0, 0.2, 0.5, 0.75, 1.0] {
+        for face in faces() {
+            let (x, y, w, h) = face_rect(face);
+            assert!(x >= 0.0 && y >= 0.0 && x + w <= 1.0001 && y + h <= 1.0001, "{face:?}");
+            assert!((w * face.aspect - h).abs() < 0.001, "ban esticado: {face:?}");
             for w in 160..=800 {
                 let w = w as f32;
                 let (x, y, iw, ih) = art_rect(w, face);
                 assert!(x <= 0.0 && x + iw >= w - 0.01, "largura {w}: {x} {iw}");
                 assert!(y <= 0.0 && y + ih >= CARD_H - 0.01, "largura {w}: {y} {ih}");
+                assert!((iw / ih - face.aspect).abs() < 0.001);
             }
         }
+        // As artes medidas continuam onde estavam.
+        let (x, y, iw, ih) = art_rect(CARD_W, Focus { x: 0.64, y: None, aspect: 1140.0 / 696.0 });
+        assert!((iw - 410.0).abs() < 1.0 && (ih - CARD_H).abs() < 1.0 && (x + 182.4).abs() < 1.0 && y.abs() < 0.1);
+    }
+
+    /// Como as artes de uma pasta ficam nos cartões e nos bans, para conferir a olho:
+    /// DIR=<pasta> OUT=<folha.png> cargo test --release crops_of_a_folder -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn crops_of_a_folder() {
+        let [dir, out] = ["DIR", "OUT"].map(|v| std::env::var(v).unwrap());
+        let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().flatten().map(|f| f.path()).collect();
+        files.retain(|f| f.extension().is_some_and(|e| e == "png"));
+        files.sort();
+        const COLS: usize = 14;
+        let (cw, ch) = (84, 160);
+        let (width, height) = (COLS * cw, files.len().div_ceil(COLS) * ch);
+        let mut sheet = vec![0u8; width * height * 3];
+        for (i, file) in files.iter().enumerate() {
+            let data = std::fs::read(file).unwrap();
+            let Some(face) = crate::focus::find(&data) else { println!("{file:?}: sem leitura"); continue };
+            println!("{}\t{:.0}\t{:.0}", file.file_stem().unwrap().to_string_lossy(), face.x * 100.0, face.y.unwrap() * 100.0);
+            let (w, pixels) = crate::logos::decode(&data).unwrap();
+            let h = pixels.len() / w;
+            let (x, y, iw, ih) = art_rect(CARD_W, face);
+            let card = (-x / iw, -y / ih, CARD_W / iw, CARD_H / ih);
+            for ((fx, fy, fw, fh), (ox, oy, dw, dh)) in [(card, (0, 0, 80, 125)), (face_rect(face), (25, 127, 30, 30))] {
+                for (px, py) in (0..dh).flat_map(|py| (0..dw).map(move |px| (px, py))) {
+                    let at = |f: f32, len: f32, p: usize, d: usize, n: usize| (((f + len * (p as f32 + 0.5) / d as f32) * n as f32) as usize).min(n - 1);
+                    let c = pixels[at(fy, fh, py, dh, h) * w + at(fx, fw, px, dw, w)];
+                    let to = ((i / COLS * ch + oy + py) * width + i % COLS * cw + ox + px) * 3;
+                    sheet[to..to + 3].copy_from_slice(&c[..3]);
+                }
+            }
+        }
+        let mut e = png::Encoder::new(std::fs::File::create(out).unwrap(), width as u32, height as u32);
+        e.set_color(png::ColorType::Rgb);
+        e.write_header().unwrap().write_image_data(&sheet).unwrap();
+    }
+
+    /// De uma faixa larga a um retrato em pé.
+    fn faces() -> Vec<Focus> {
+        let xs = [0.0, 0.2, 0.5, 0.75, 1.0].into_iter();
+        xs.flat_map(|x| [None, Some(0.0), Some(0.3), Some(1.0)].map(|y| (x, y)))
+            .flat_map(|(x, y)| [3.0, 1140.0 / 696.0, 1.0, 0.64, 0.46].map(|aspect| Focus { x, y, aspect }))
+            .collect()
     }
 
     #[test]
@@ -1212,7 +1274,7 @@ mod tests {
             for f in 0..=150 {
                 let t = f as f32 / 100.0;
                 let w = CARD_W + (ROW_W - CARD_W) * splash_open(t, place);
-                let (x, y, iw, ih) = splash_image(w, 0.2, t, place);
+                let (x, y, iw, ih) = splash_image(w, Focus { x: 0.2, y: None, aspect: 1140.0 / 696.0 }, t, place);
                 assert!(x <= 0.01 && x + iw >= w - 0.01 && y <= 0.01 && y + ih >= CARD_H - 0.01, "t {t}");
             }
         }

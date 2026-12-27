@@ -258,25 +258,26 @@ fn logos(mut body: impl Read, own: Option<&[u8]>) -> Option<HashMap<usize, Logo>
         let mut png = vec![0; number(&mut body).filter(|n| *n < 1 << 26)?];
         body.read_exact(&mut png).ok()?;
         own_found |= own.is_some_and(|o| o.starts_with(&png));
-        let color = decode(&png).and_then(|px| main_color(&px));
+        let color = decode(&png).and_then(|(_, px)| main_color(&px));
         found.insert(id, Logo { color, png });
     }
     own_found.then_some(found)
 }
 
-/// Pixels em RGBA.
-fn decode(data: &[u8]) -> Option<Vec<[u8; 4]>> {
+/// Largura e pixels em RGBA.
+pub fn decode(data: &[u8]) -> Option<(usize, Vec<[u8; 4]>)> {
     let mut decoder = png::Decoder::new(Cursor::new(data));
     decoder.set_transformations(png::Transformations::normalize_to_color8() | png::Transformations::ALPHA);
     let mut reader = decoder.read_info().ok()?;
     let mut buf = vec![0; reader.output_buffer_size()?];
     let info = reader.next_frame(&mut buf).ok()?;
     let buf = &buf[..info.buffer_size()];
-    match info.color_type {
-        png::ColorType::Rgba => Some(buf.chunks_exact(4).map(|p| [p[0], p[1], p[2], p[3]]).collect()),
-        png::ColorType::GrayscaleAlpha => Some(buf.chunks_exact(2).map(|p| [p[0], p[0], p[0], p[1]]).collect()),
-        _ => None,
-    }
+    let pixels = match info.color_type {
+        png::ColorType::Rgba => buf.chunks_exact(4).map(|p| [p[0], p[1], p[2], p[3]]).collect(),
+        png::ColorType::GrayscaleAlpha => buf.chunks_exact(2).map(|p| [p[0], p[0], p[0], p[1]]).collect(),
+        _ => return None,
+    };
+    Some((info.width as usize, pixels))
 }
 
 fn hsv(c: Rgb) -> (f32, f32, f32) {

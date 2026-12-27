@@ -5,7 +5,8 @@ A tela de escolha e banimento das transmissões de LoL dentro do Teamfight Manag
 
 [list]
 [*][b]9 visuais[/b]: padrão (neutro), Worlds, MSI, LCK, LPL, LEC, LCS, LCP e CBLOL.
-[*][b]Usa a arte que você já tem[/b]: os cartões mostram a ilustração do pacote que você assina (qualquer mod com a pasta BanPickIllust). Sem pacote, aparece o desenho do próprio jogo.
+[*][b]Usa a arte que você já tem[/b]: os cartões mostram a ilustração do pacote que você assina (qualquer mod com a pasta BanPickIllust). Sem pacote, ou nos campeões que ele não tem, aparece o desenho do próprio jogo.
+[*][b]Centraliza sozinho[/b]: o mod procura o rosto em cada ilustração, de qualquer pacote e de qualquer tamanho, e enquadra o cartão nele. Em algumas artes ele pode errar.
 [*][b]Animações[/b]: entrada da tela, destaque de cada escolha e de cada ban, e a linha do turno, que se fecha com o cronômetro.
 [*][b]Palco[/b]: um botão troca a lista de campeões pelo palco, com os jogadores dos dois times sentados. Na sua vez, a lista volta sozinha.
 [*][b]Fase de troca[/b]: a arte acompanha o campeão quando ele muda de jogador.
@@ -17,7 +18,7 @@ A tela de escolha e banimento das transmissões de LoL dentro do Teamfight Manag
 
 [b]Como usar[/b]: ative o mod, abra o [i]TFM2DraftPicker.exe[/i] na pasta do mod (dentro de steamapps\workshop\content\3009300) e clique em um visual. Ele vale a partir do próximo draft, sem reiniciar o jogo.
 
-[b]As ilustrações das imagens não vêm no mod.[/b] Para ter artes assim, assine também o Pixel Base Game Illustration, de Oppi/Meoewi e Leef: https://steamcommunity.com/sharedfiles/filedetails/?id=3833392540
+[b]As ilustrações das imagens não vêm no mod, e ele funciona sem elas.[/b] Para ter artes assim, recomendo assinar também o Pixel Base Game Illustration, de Oppi/Meoewi e Leef: https://steamcommunity.com/sharedfiles/filedetails/?id=3833392540 E, para os 8 campeões que faltam nele, o meu complemento: Pixel Base Game Illustration - Missing Champions (Add-on).
 
 [b]Não use junto com[/b]
 [list]
@@ -48,7 +49,8 @@ The LoL broadcast ban/pick screen inside Teamfight Manager 2.
 
 [list]
 [*][b]9 looks[/b]: default (neutral), Worlds, MSI, LCK, LPL, LEC, LCS, LCP and CBLOL.
-[*][b]Uses the art you already have[/b]: the cards show the illustrations of the pack you are subscribed to (any mod with a BanPickIllust folder). Without a pack, you get the game's own sprites.
+[*][b]Uses the art you already have[/b]: the cards show the illustrations of the pack you are subscribed to (any mod with a BanPickIllust folder). Without a pack, or for champions it does not cover, you get the game's own sprites.
+[*][b]Centers by itself[/b]: the mod looks for the face in each illustration, from any pack and of any size, and frames the card around it. It may miss on some of them.
 [*][b]Animations[/b]: screen intro, a highlight for every pick and ban, and a turn line that closes in with the timer.
 [*][b]Stage[/b]: a button swaps the champion list for the stage, with the players of both teams in their seats. On your turn, the list comes back by itself.
 [*][b]Swap phase[/b]: the art follows each champion when it moves to another player.
@@ -60,7 +62,7 @@ The LoL broadcast ban/pick screen inside Teamfight Manager 2.
 
 [b]How to use[/b]: enable the mod, open [i]TFM2DraftPicker.exe[/i] in the mod folder (inside steamapps\workshop\content\3009300) and click a look. It applies from the next draft on, with no restart.
 
-[b]The illustrations in the images are not included.[/b] For art like that, also subscribe to Pixel Base Game Illustration, by Oppi/Meoewi and Leef: https://steamcommunity.com/sharedfiles/filedetails/?id=3833392540
+[b]The illustrations in the images are not included, and the mod works without them.[/b] For art like that, I recommend also subscribing to Pixel Base Game Illustration, by Oppi/Meoewi and Leef: https://steamcommunity.com/sharedfiles/filedetails/?id=3833392540 And, for the 8 champions it does not have, my add-on: Pixel Base Game Illustration - Missing Champions (Add-on).
 
 [b]Do not use with[/b]
 [list]

@@ -5,6 +5,7 @@
 
 mod art;
 mod board;
+mod focus;
 mod lang;
 mod logos;
 mod players;
