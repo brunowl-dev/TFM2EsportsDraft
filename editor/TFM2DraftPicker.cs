@@ -1,6 +1,6 @@
 // TFM2 Esports Draft: escolha do visual do pick e ban (pt/en/ko/zh). Código escrito pelo Claude (IA).
 // Compila com o csc do .NET Framework 4 que já vem no Windows (ver build.bat): C# 5, sem $"" nem ?.
-// Grava theme=<id>, pixel=0|1 (fonte 8-bit) e local=0|1 (idioma da liga) em %APPDATA%\TFM2EsportsDraft\config.ini; o mod lê a cada draft novo.
+// Grava theme=<id>, pixel=0|1 (fonte 8-bit), local=0|1 (idioma da liga), mastery=0|1 (maestria sobre a arte), white=0|1 (logos brancas), score=white|team|sides (placar) e teams=choice|sides|league (cores dos times) em %APPDATA%\TFM2EsportsDraft\config.ini; o mod lê a cada draft novo.
 
 using System;
 using System.Collections.Generic;
@@ -33,40 +33,77 @@ namespace TFM2DraftPicker
             return "";
         }
 
-        static void Write(string theme, bool pixel, bool local)
+        /// Troca uma linha e mantém as outras.
+        static void Set(string key, string value)
         {
             Directory.CreateDirectory(Dir);
-            File.WriteAllText(FilePath, "theme=" + theme + "\r\npixel=" + (pixel ? "1" : "0") + "\r\nlocal=" + (local ? "1" : "0") + "\r\n", new UTF8Encoding(false));
+            string[] old = File.Exists(FilePath) ? File.ReadAllLines(FilePath) : new string[0];
+            var kept = old.Where(l => l.Contains("=") && l.Split('=')[0].Trim() != key);
+            File.WriteAllLines(FilePath, kept.Concat(new[] { key + "=" + value }).ToArray(), new UTF8Encoding(false));
         }
 
-        public static string Theme { get { return Read("theme"); } set { Write(value, Pixel, Local); } }
+        public static string Theme { get { return Read("theme"); } set { Set("theme", value); } }
         /// Fonte 8-bit por cima de qualquer visual.
-        public static bool Pixel { get { return Read("pixel") == "1"; } set { Write(Theme, value, Local); } }
+        public static bool Pixel { get { return Read("pixel") == "1"; } set { Set("pixel", value ? "1" : "0"); } }
         /// LCK em coreano, LPL em chinês e CBLOL em português.
-        public static bool Local { get { return Read("local") == "1"; } set { Write(Theme, Pixel, value); } }
+        public static bool Local { get { return Read("local") == "1"; } set { Set("local", value ? "1" : "0"); } }
+        /// Tira a maestria de cima da arte de quem já escolheu.
+        public static bool HideMastery { get { return Read("mastery") == "0"; } set { Set("mastery", value ? "0" : "1"); } }
+        /// Logos dos times em branco. Na v0.15.0 era teams=white: como `white_logos`, em theme.rs.
+        public static bool WhiteLogos { get { return Read("white") == "1" || (string.IsNullOrEmpty(Read("white")) && Read("teams") == "white"); } set { Set("white", value ? "1" : "0"); } }
+        /// O placar da série: 0 = branco, 1 = a cor de cada time, 2 = azul e vermelho.
+        static readonly string[] ScoreModes = { "white", "team", "sides" };
+        public static int Score { get { return Math.Max(0, Array.IndexOf(ScoreModes, Read("score"))); } set { Set("score", ScoreModes[value]); } }
+        /// Os times: 0 = as cores que o jogador escolher, 1 = sempre azul e vermelho, 2 = as cores da transmissão.
+        static readonly string[] TeamModes = { "choice", "sides", "league" };
+        public static int Teams { get { return Math.Max(0, Array.IndexOf(TeamModes, Read("teams"))); } set { Set("teams", TeamModes[value]); } }
     }
 
     /// Um visual, desenhado com as cores e fontes da tabela do mod, nas medidas do board.rs (tela de 1920).
     class ThemeCard : Control
     {
-        const float Zoom = 0.4f;
+        readonly float zoom;
+        readonly Sample sample; // só na prévia grande
         public readonly Dictionary<string, string> Theme;
         public bool Selected;
-        public static bool Pixel, Local;
+        public static bool Pixel, Local, WhiteLogos, HideMastery, League;
+        /// Azul e vermelho em qualquer visual, menos no padrão, que já é assim, e nos do jogador: como `sided`, em theme.rs. null = as cores do visual.
+        public static Color[] Sides;
+        /// Ver Config.Score, e o azul e o vermelho dele.
+        public static int Score;
+        public static Color[] ScoreSides;
         readonly Dictionary<string, FontFamily> fonts;
         readonly Image logo; // null no visual padrão
 
-        public ThemeCard(Dictionary<string, string> theme, Dictionary<string, FontFamily> fonts, Image logo)
+        public ThemeCard(Dictionary<string, string> theme, Dictionary<string, FontFamily> fonts, Image logo, Sample sample = null)
         {
             Theme = theme;
             this.fonts = fonts;
             this.logo = logo;
-            Size = new Size(768 + 12, 126 + 34);
+            this.sample = sample;
+            zoom = sample == null ? 0.4f : 0.8f;
+            Size = new Size((int)(1920 * zoom) + 12, (int)(315 * zoom) + (sample == null ? 34 : 12));
             DoubleBuffered = true;
-            Cursor = Cursors.Hand;
-            TabStop = true;
-            AccessibleRole = AccessibleRole.RadioButton;
             AccessibleName = theme["label"];
+            AccessibleRole = sample == null ? AccessibleRole.RadioButton : AccessibleRole.Graphic;
+            TabStop = sample == null;
+            SetStyle(ControlStyles.Selectable, TabStop);
+            if (TabStop) Cursor = Cursors.Hand;
+        }
+
+        /// Transmissões com as cores dos times: TEAM_COLORS, em theme.rs.
+        static readonly string[] TeamDyed = { "lec", "lcs", "lcp", "cblol" };
+
+        Color ScoreColor(int s)
+        {
+            return Score == 0 ? Color.FromArgb(244, 244, 244) : Score == 2 ? ScoreSides[s] : sample.Colors[s] ?? ColorTranslator.FromHtml(Theme[s == 0 ? "blue" : "red"]);
+        }
+
+        /// A cor de cada time na prévia, ou a do lado.
+        Color TeamColor(int s)
+        {
+            string h = Theme[s == 0 ? "blue" : "red"];
+            return Sides != null ? Sides[s] : (League ? null : sample.Colors[s]) ?? ColorTranslator.FromHtml(h);
         }
 
         protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
@@ -81,7 +118,23 @@ namespace TFM2DraftPicker
         {
             string h = Theme[key];
             if (h.Length == 9) alpha = Convert.ToInt32(h.Substring(7, 2), 16);
+            int s = key == "blue" || key.Contains("_b") ? 0 : key == "red" || key.Contains("_r") ? 1 : -1;
+            bool card = key.StartsWith("card"), ban = key.StartsWith("ban"), lec = Theme["id"] == "lec";
+            bool dyed = Sides != null ? Theme["id"] != "broadcast" && !Theme["id"].StartsWith("user_") : !League && sample != null && TeamDyed.Contains(Theme["id"]);
+            if (dyed && s >= 0 && (card ? lec : !(ban && lec)))
+            {
+                // Como `dyed` e `soft`, em theme.rs.
+                Color c = sample != null ? TeamColor(s) : Sides[s];
+                bool light = c.R > 140 && c.G > 140 && c.B > 140;
+                float k = card ? (key.EndsWith("0") ? 0.6f : 0.5f) - (light ? 0.2f : 0) : ban ? (light ? 0.6f : 0.85f) : 1;
+                return Color.FromArgb(alpha, (int)(c.R * k), (int)(c.G * k), (int)(c.B * k));
+            }
             return Color.FromArgb(alpha, Convert.ToInt32(h.Substring(1, 2), 16), Convert.ToInt32(h.Substring(3, 2), 16), Convert.ToInt32(h.Substring(5, 2), 16));
+        }
+
+        static Color Mix(Color a, Color b, float k)
+        {
+            return Color.FromArgb((int)(a.R + (b.R - a.R) * k), (int)(a.G + (b.G - a.G) * k), (int)(a.B + (b.B - a.B) * k));
         }
 
         static void Fill(Graphics g, Color c, float x, float y, float w, float h)
@@ -138,8 +191,33 @@ namespace TFM2DraftPicker
         /// O fundo do placar de cada transmissão, como em theme.rs (BACKDROPS), com a vez do vermelho.
         void Backdrop(Graphics g, float top)
         {
-            string id = Theme["id"], name = id == "cblol" || id == "lcs" ? "glow_edge_red" : id == "lec" ? "glow_corner_red" : id == "lcp" ? "dust" : id == "msi" ? "cracks" : null;
+            string id = Theme["id"], name = id == "cblol" || id == "lcs" ? "glow_edge_red" : id == "lec" ? "glow_corner_red" : id == "lcp" ? "dust" : id == "msi" ? "cracks" : id == "lck" ? "nebula" : null;
             if (name != null) Tinted(g, name, name.StartsWith("glow") ? C("red") : Color.White, new Rectangle(800, (int)top, 320, 250));
+        }
+
+        /// A arte no cartão, escurecida do lado do nome.
+        static void Art(Graphics g, Image art, float x, float top, int s, bool tall)
+        {
+            g.DrawImage(art, x, top, 160, 250);
+            Color dark = Color.FromArgb(216, 0, 0, 0);
+            if (!tall) { Gradient(g, Color.Transparent, dark, x, top + 90, 160, 160); return; }
+            using (var b = new LinearGradientBrush(new RectangleF(x - 1, top, 162, 250), s == 0 ? dark : Color.Transparent, s == 0 ? Color.Transparent : dark, LinearGradientMode.Horizontal))
+                g.FillRectangle(b, x, top, 160, 250);
+        }
+
+        /// O que o jogo põe nos cartões dos saves, nos lugares de `hold_slots` (board.rs): os campeões preferidos e, em quem já escolheu, o bônus.
+        void Mastery(Graphics g, float x, float top, bool done)
+        {
+            if (done && HideMastery) return;
+            for (int i = 0; i < 4; i++)
+            {
+                Fill(g, Color.FromArgb(22, 23, 33), x + 18 + i * 32, top + 8, 28, 28);
+                using (var b = new SolidBrush(Color.FromArgb(150, 160, 190))) g.FillEllipse(b, x + 25 + i * 32, top + 15, 14, 14);
+            }
+            if (!done) return;
+            Fill(g, Color.FromArgb(29, 31, 44), x + 46, top + 42, 30, 30);
+            using (var b = new SolidBrush(Color.Gold)) g.FillPolygon(b, new[] { new PointF(x + 61, top + 47), new PointF(x + 71, top + 57), new PointF(x + 61, top + 67), new PointF(x + 51, top + 57) });
+            Write(g, "+8%", Font.FontFamily, 16, Color.White, x + 76, top + 42, 50, 30, StringAlignment.Near);
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -148,12 +226,13 @@ namespace TFM2DraftPicker
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             g.Clear(Selected ? Color.FromArgb(36, 62, 58) : Color.FromArgb(29, 31, 44));
-            using (var b = new SolidBrush(Color.White)) g.DrawString(Theme["label"], Font, b, 8, 5);
+            if (sample == null) using (var b = new SolidBrush(Color.White)) g.DrawString(Theme["label"], Font, b, 8, 5);
 
-            g.TranslateTransform(6, 28);
-            g.ScaleTransform(Zoom, Zoom);
+            g.TranslateTransform(6, sample == null ? 28 : 6);
+            g.ScaleTransform(zoom, zoom);
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
             const float top = 64;
-            string[] side = { "b", "r" }, color = { "blue", "red" }, tags = { "GEN", "T1" };
+            string[] side = { "b", "r" }, color = { "blue", "red" }, tags = sample == null ? new[] { "GEN", "T1" } : sample.Tags;
             string[][] names = { new[] { "Kiin", "Canyon", "Chovy", "Ruler", "Duro" }, new[] { "Doran", "Oner", "Faker", "Peyz", "Keria" } };
             Color white = Color.WhiteSmoke;
             Gradient(g, C("panel0"), C("panel1"), 800, top, 320, 250);
@@ -163,10 +242,16 @@ namespace TFM2DraftPicker
                 Color team = C(color[s]);
                 float strip = 5 * 58 + 4;
                 Fill(g, C("card_" + side[s] + "0", 232), s == 0 ? 0 : 1920 - strip, 0, strip, 61);
-                // Como em card_source (board.rs): névoa na LEC e os cartões do centro na cor do placar.
+                // Como em card_source (board.rs): água e fogo na LEC e os cartões do centro na cor do placar.
                 var row = new Rectangle(s == 0 ? 0 : 1120, (int)top, 800, 250);
                 Gradient(g, C("card_" + side[s] + "0"), C("card_" + side[s] + "1"), row.X, row.Y, row.Width, row.Height);
-                if (Theme["id"] == "lec") Tinted(g, "fog", Color.FromArgb(40, Color.White), row);
+                if (Theme["id"] == "lec")
+                {
+                    // Como `flow`, em theme.rs.
+                    bool warm = team.R > team.B + 60;
+                    Tinted(g, "smoke_" + color[s], Color.FromArgb(128, Mix(team, warm ? Color.FromArgb(106, 8, 8) : Color.Black, 0.7f)), row);
+                    Tinted(g, "fog_" + color[s], Color.FromArgb(102, Mix(team, warm ? Color.FromArgb(255, 208, 48) : Color.White, 0.45f)), row);
+                }
                 float fade = float.Parse(Theme["fade"], CultureInfo.InvariantCulture);
                 if (fade > 0) Tinted(g, "fade_" + color[s], C("panel1", (int)(255 * Math.Min(1, fade))), row);
                 bool tall = Theme["icon"] == "side";
@@ -174,10 +259,17 @@ namespace TFM2DraftPicker
                 {
                     float x = i * 160 + (s == 0 ? 0 : 1120), ban = s == 0 ? 4 + 58 * i : 1862 - 58 * i;
                     // Exemplo: o vermelho escolhe agora, no terceiro cartão.
-                    if (s == 1 && i == 2) Gradient(g, Color.FromArgb(30, team), Color.FromArgb(200, team), x, top, 160, 250);
+                    if (s == 1 && i == 2)
+                    {
+                        if (tall) Tinted(g, "vignette", Color.FromArgb(217, team), new Rectangle((int)x, (int)top, 160, 250));
+                        else Gradient(g, Color.FromArgb(30, team), Color.FromArgb(200, team), x, top, 160, 250);
+                    }
+                    Bitmap art = sample != null && i < sample.Picks[s].Length ? sample.Picks[s][i] : null;
+                    if (art != null) Art(g, art, x, top, s, tall);
                     Fill(g, C("sep_" + side[s]), s == 0 ? x + 158 : x, tall ? top : top + 10, 2, tall ? 250 : 230);
                     if (Theme["id"] == "cblol") Fill(g, C("sep_" + side[s]), x, top + 248, 160, 2);
-                    using (var p = new Pen(Color.FromArgb(110, 255, 255, 255), 5))
+                    if (sample != null) Mastery(g, x, top, i < sample.Picks[s].Length);
+                    if (art == null) using (var p = new Pen(Color.FromArgb(110, 255, 255, 255), 5))
                         g.DrawRectangle(p, x + (Theme["icon"] != "side" ? 64 : s == 0 ? 46 : 82), top + (Theme["icon"] == "side" ? 198 : Theme["icon"] == "low" ? 130 : 88) + 4, 32, 32);
                     string name = Theme["upper"] == "1" ? names[s][i].ToUpperInvariant() : names[s][i];
                     if (Theme["icon"] == "side")
@@ -191,10 +283,27 @@ namespace TFM2DraftPicker
                     }
                     else Write(g, name, "font", float.Parse(Theme["size"], CultureInfo.InvariantCulture) * 1.2f, 16, white, x - 20, top + 178, 200, 36);
                     Fill(g, C("ban_" + side[s]), ban, 4, 54, 54);
+                    if (sample != null && sample.Bans[s][i] != null) g.DrawImage(sample.Bans[s][i], ban, 4, 54, 54);
                     using (var p = new Pen(Color.FromArgb(170, 255, 255, 255), 3)) g.DrawLine(p, ban + 14, 18, ban + 40, 44);
                 }
-                using (var b = new SolidBrush(Color.FromArgb(70, 255, 255, 255))) g.FillEllipse(b, s == 0 ? 830 : 1014, top + 44, 76, 76);
-                Write(g, tags[s], "title", 42, 32, white, s == 0 ? 778 : 962, top + 134, 180, 52);
+                Bitmap emblem = sample == null ? null : WhiteLogos ? sample.White[s] : sample.Logos[s];
+                if (emblem != null) g.DrawImage(emblem, s == 0 ? 830 : 1010, top + 44, 80, 80);
+                else using (var b = new SolidBrush(Color.FromArgb(WhiteLogos ? 255 : 70, 255, 255, 255))) g.FillEllipse(b, s == 0 ? 830 : 1014, top + 44, 76, 76);
+                // Sigla longa, letra menor: como `set_tag`, em board.rs.
+                int letters = tags[s].Length, fits = Theme["title"] == "encode_expanded" ? 4 : 6;
+                Write(g, tags[s], "title", 42f * fits / Math.Max(fits, letters), letters <= 3 ? 32 : letters == 4 ? 24 : 16, white, s == 0 ? 778 : 962, top + 134, 180, 52);
+            }
+            // 2 a 1, em série de cinco: como `sets_source`, em board.rs.
+            if (sample != null) for (int s = 0; s < 2; s++)
+            {
+                int wins = 2 - s;
+                if (Theme["id"] == "lck") { Write(g, wins.ToString(), "title", 30, 24, ScoreColor(s), s == 0 ? 828 : 1012, top + 176, 80, 30); continue; }
+                for (int i = 0; i < 3; i++)
+                {
+                    float x = (s == 0 ? 868 : 1052) - 43 + i * 30;
+                    if (i < wins) Fill(g, ScoreColor(s), x, top + 14, 26, 16);
+                    else using (var p = new Pen(Color.FromArgb(244, 244, 244), 2)) g.DrawRectangle(p, x + 1, top + 15, 24, 14);
+                }
             }
             if (logo != null) g.DrawImage(logo, 928, top + 52, 64, 64);
             Fill(g, Color.FromArgb(50, 255, 255, 255), 830, top + 204, 260, 2);
@@ -210,6 +319,11 @@ namespace TFM2DraftPicker
 
     public class PickerForm : Form
     {
+        readonly Panel stage = new Panel { Dock = DockStyle.Top, Height = 310 };
+        Sample sample;
+        ThemeCard live;
+        /// Visual que a prévia mostra, na ordem de `cards`. Não muda o que está em uso.
+        readonly ComboBox shown = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, Width = 230, Margin = new Padding(3, 5, 12, 3), MaxDropDownItems = 20, BackColor = Color.FromArgb(44, 47, 66), ForeColor = Color.White };
         readonly List<ThemeCard> cards = new List<ThemeCard>();
         readonly Panel list = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
         readonly Button edit, delete;
@@ -269,60 +383,111 @@ namespace TFM2DraftPicker
                 builtIn.Add(theme);
             }
 
-            var top = new Panel { Dock = DockStyle.Top, Height = 48 };
+            // Em cima, os visuais; embaixo, o que vale para todos.
+            var top = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 92, Padding = new Padding(9, 6, 0, 0) };
             Button create = MakeButton(L("Criar visual", "Create look", "디자인 만들기", "创建外观"), 170);
             edit = MakeButton(L("Editar", "Edit", "편집", "编辑"), 110);
             delete = MakeButton(L("Excluir", "Delete", "삭제", "删除"), 110);
-            create.Location = new Point(12, 9);
-            edit.Location = new Point(190, 9);
-            delete.Location = new Point(308, 9);
             create.Click += delegate { Edit(null); };
             edit.Click += delegate { Edit(SelectedCustom()); };
             delete.Click += delegate { Delete(SelectedCustom()); };
+            Label hint = Caption(L("Clique em um visual. Tudo aqui vale a partir do próximo pick e ban, sem reiniciar o jogo.",
+                "Click a look. Everything here applies from the next ban/pick on, with no need to restart the game.",
+                "디자인을 클릭하세요. 모든 설정은 다음 밴픽부터 적용되며 게임을 다시 시작할 필요가 없습니다.",
+                "点击一个外观。所有设置从下一次 BP 开始生效，无需重启游戏。"));
+            hint.ForeColor = Color.Silver;
+            top.Controls.AddRange(new Control[] { create, edit, delete, hint });
+            top.SetFlowBreak(hint, true);
+
+            var mode = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, Width = 230, Margin = new Padding(3, 6, 3, 3), BackColor = Color.FromArgb(44, 47, 66), ForeColor = Color.White };
+            mode.AccessibleName = L("Times", "Teams", "팀", "队伍");
+            mode.Items.AddRange(new object[] {
+                L("Você escolhe as cores", "Your choice", "직접 선택", "自定义颜色"),
+                L("Sempre azul e vermelho", "Always blue-red", "항상 파랑-빨강", "始终蓝红"),
+                L("Cores da liga", "League colors", "리그 색상", "赛区配色") });
             Button teams = MakeButton(L("Cores dos times", "Team colors", "팀 색상", "队伍颜色"), 150);
-            teams.Location = new Point(426, 9);
-            teams.Click += delegate { Try(() => { using (var f = new TeamColors()) f.ShowDialog(this); }); };
-            top.Controls.AddRange(new Control[] { create, edit, delete, teams });
+            teams.Click += delegate { Try(() => { using (var f = new TeamColors()) f.ShowDialog(this); sample.LoadTeams(); Redraw(); }); };
+            Action apply = () =>
+            {
+                // Com azul e vermelho, ou com as cores da liga, as escolhidas não contam.
+                teams.Enabled = mode.SelectedIndex == 0;
+                ThemeCard.League = mode.SelectedIndex == 2;
+                ThemeCard.Sides = mode.SelectedIndex != 1 ? null : new[] { "blue", "red" }.Select(k => ColorTranslator.FromHtml(builtIn[0][k])).ToArray();
+                Redraw();
+            };
+            int saved = mode.SelectedIndex = Config.Teams;
+            apply();
+            mode.SelectedIndexChanged += delegate
+            {
+                if (mode.SelectedIndex == saved) return;
+                if (Try(() => Config.Teams = mode.SelectedIndex)) saved = mode.SelectedIndex;
+                else mode.SelectedIndex = saved;
+                apply();
+            };
+            var score = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, Width = 150, Margin = new Padding(3, 6, 3, 3), BackColor = Color.FromArgb(44, 47, 66), ForeColor = Color.White };
+            score.AccessibleName = L("Placar", "Score", "세트 스코어", "比分");
+            score.Items.AddRange(new object[] { L("Branco", "White", "흰색", "白色"), L("Cor do time", "Team color", "팀 색상", "队伍颜色"), L("Azul e vermelho", "Blue and red", "파랑-빨강", "蓝红") });
+            ThemeCard.ScoreSides = new[] { "blue", "red" }.Select(k => ColorTranslator.FromHtml(builtIn[0][k])).ToArray();
+            score.SelectedIndex = ThemeCard.Score = Config.Score;
+            score.SelectedIndexChanged += delegate
+            {
+                if (score.SelectedIndex == ThemeCard.Score) return;
+                if (Try(() => Config.Score = score.SelectedIndex)) ThemeCard.Score = score.SelectedIndex;
+                else score.SelectedIndex = ThemeCard.Score;
+                Redraw();
+            };
             ThemeCard.Pixel = Config.Pixel;
-            var pixel = new CheckBox { AutoSize = true, Location = new Point(592, 13), Text = L("Fonte 8-bit", "8-bit font", "8비트 글꼴", "8 位像素字体"), Checked = ThemeCard.Pixel };
-            pixel.CheckedChanged += delegate
-            {
-                if (pixel.Checked == ThemeCard.Pixel) return;
-                if (Try(() => Config.Pixel = pixel.Checked)) ThemeCard.Pixel = pixel.Checked;
-                else pixel.Checked = ThemeCard.Pixel;
-                foreach (var c in cards) c.Invalidate();
-            };
-            top.Controls.Add(pixel);
             ThemeCard.Local = Config.Local;
-            var local = new CheckBox { AutoSize = true, Location = new Point(706, 13), Text = L("Idioma da liga (LCK, LPL, CBLOL)", "League's language (LCK, LPL, CBLOL)", "리그 언어 (LCK, LPL, CBLOL)", "赛区语言 (LCK, LPL, CBLOL)"), Checked = ThemeCard.Local };
-            local.CheckedChanged += delegate
-            {
-                if (local.Checked == ThemeCard.Local) return;
-                if (Try(() => Config.Local = local.Checked)) ThemeCard.Local = local.Checked;
-                else local.Checked = ThemeCard.Local;
-                foreach (var c in cards) c.Invalidate();
-            };
-            top.Controls.Add(local);
-            top.Controls.Add(new Label
-            {
-                AutoSize = true,
-                Location = new Point(980, 14),
-                Text = L("Clique em um visual. Ele vale a partir do próximo pick e ban, sem reiniciar o jogo.",
-                    "Click a look. It applies from the next ban/pick on, with no need to restart the game.",
-                    "디자인을 클릭하세요. 다음 밴픽부터 적용되며 게임을 다시 시작할 필요가 없습니다.",
-                    "点击一个外观。下一次 BP 开始生效，无需重启游戏。")
-            });
+            ThemeCard.WhiteLogos = Config.WhiteLogos;
+            ThemeCard.HideMastery = Config.HideMastery;
+            top.Controls.AddRange(new Control[] {
+                Caption(mode.AccessibleName + ":"), mode, teams, Caption(score.AccessibleName + ":"), score,
+                Option(L("Logos brancas", "White logos", "흰색 로고", "白色徽标"), ThemeCard.WhiteLogos, on => Config.WhiteLogos = ThemeCard.WhiteLogos = on),
+                Option(L("Fonte 8-bit", "8-bit font", "8비트 글꼴", "8 位像素字体"), ThemeCard.Pixel, on => Config.Pixel = ThemeCard.Pixel = on),
+                Option(L("Idioma da liga (LCK, LPL, CBLOL)", "League's language (LCK, LPL, CBLOL)", "리그 언어 (LCK, LPL, CBLOL)", "赛区语言 (LCK, LPL, CBLOL)"), ThemeCard.Local, on => Config.Local = ThemeCard.Local = on),
+                Option(L("Esconder maestria", "Hide champion mastery", "챔피언 숙련도 숨기기", "隐藏英雄熟练度"), ThemeCard.HideMastery, on => Config.HideMastery = ThemeCard.HideMastery = on) });
             var bottom = new Panel { Dock = DockStyle.Bottom, Height = 34 };
             bottom.Controls.Add(status);
             // O que ocupa o resto da janela entra primeiro.
-            Controls.AddRange(new Control[] { list, top, bottom });
+            Controls.AddRange(new Control[] { list, stage, top, bottom });
+            sample = new Sample(mod);
+            shown.AccessibleName = L("Prévia", "Preview", "미리보기", "预览");
+            shown.SelectedIndexChanged += delegate { if (shown.SelectedIndex >= 0) Show(cards[shown.SelectedIndex].Theme); };
+            var strip = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 38, Padding = new Padding(9, 0, 0, 0) };
+            Label note = Caption(L("Só para olhar: para usar um visual, clique nele abaixo. Times e escolhas de exemplo.", "Just a look: to use one, click it below. Sample teams and picks.",
+                "보기 전용입니다. 사용하려면 아래에서 클릭하세요. 팀과 픽은 예시입니다.", "仅供查看：点击下方的外观即可使用。队伍与选择仅为示例。"));
+            note.ForeColor = Color.Silver;
+            strip.Controls.AddRange(new Control[] { Caption(shown.AccessibleName + ":"), shown, note });
+            stage.Controls.Add(strip);
 
             custom = CustomTheme.LoadAll(keys, Choices);
             // Uma atualização do mod pode apagar as logos do jogador, ou mudar a pasta.
             if (custom.Count > 0) Try(() => { foreach (var t in custom) t.WriteLogo(ui); CustomTheme.SaveTable(custom, keys, ui); });
             Fill();
             Rectangle area = Screen.PrimaryScreen.WorkingArea;
-            ClientSize = new Size(Math.Min(1594 + SystemInformation.VerticalScrollBarWidth, area.Width - 20), Math.Min(82 + (cards.Count + 1) / 2 * 168, area.Height - 60));
+            ClientSize = new Size(Math.Min(1594 + SystemInformation.VerticalScrollBarWidth, area.Width - 20), Math.Min(top.Height + stage.Height + 34 + (cards.Count + 1) / 2 * 168, area.Height - 60));
+        }
+
+        void Redraw()
+        {
+            foreach (var c in cards) c.Invalidate();
+            if (live != null) live.Invalidate();
+        }
+
+        static Label Caption(string text) { return new Label { AutoSize = true, Margin = new Padding(3, 9, 3, 0), Text = text }; }
+
+        /// Caixa que grava na hora. Se não der, volta ao que era.
+        CheckBox Option(string text, bool on, Action<bool> save)
+        {
+            var box = new CheckBox { AutoSize = true, Margin = new Padding(16, 8, 0, 0), Text = text, Checked = on };
+            box.CheckedChanged += delegate
+            {
+                if (box.Checked == on) return;
+                if (Try(() => save(box.Checked))) on = box.Checked;
+                else { box.Checked = on; Try(() => save(on)); }
+                Redraw();
+            };
+            return box;
         }
 
         public static Button MakeButton(string text, int width)
@@ -332,11 +497,13 @@ namespace TFM2DraftPicker
             return b;
         }
 
-        ThemeCard BuiltIn(Dictionary<string, string> t)
+        Image BuiltInLogo(Dictionary<string, string> t)
         {
             string logo = Path.Combine(ui, "logo_" + t["id"] + ".png");
-            return new ThemeCard(t, fonts, File.Exists(logo) ? ReadImage(logo) : null);
+            return File.Exists(logo) ? ReadImage(logo) : null;
         }
+
+        ThemeCard BuiltIn(Dictionary<string, string> t) { return new ThemeCard(t, fonts, BuiltInLogo(t)); }
 
         ThemeCard Custom(CustomTheme t) { return new ThemeCard(t.Row, fonts, t.Logo); }
 
@@ -407,9 +574,21 @@ namespace TFM2DraftPicker
             Try(() => t.Delete(ui));
         }
 
+        /// Na prévia grande.
+        void Show(Dictionary<string, string> theme)
+        {
+            if (live != null) live.Dispose();
+            CustomTheme own = custom.FirstOrDefault(t => t.Row == theme);
+            live = new ThemeCard(theme, fonts, own != null ? own.Logo : BuiltInLogo(theme), sample) { Location = new Point(12, 38) };
+            stage.Controls.Add(live);
+        }
+
         void Mark(ThemeCard picked)
         {
             foreach (var c in cards) { c.Selected = c == picked; c.Invalidate(); }
+            shown.Items.Clear();
+            shown.Items.AddRange(cards.Select(c => (object)c.Theme["label"]).ToArray());
+            shown.SelectedIndex = cards.IndexOf(picked);
             status.Text = L("Visual em uso: ", "Current look: ", "현재 디자인: ", "当前外观：") + picked.Theme["label"];
             edit.Enabled = delete.Enabled = SelectedCustom() != null;
         }

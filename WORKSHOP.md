@@ -8,15 +8,22 @@ A tela de escolha e banimento das transmissões de LoL dentro do Teamfight Manag
 [*][b]Usa a arte que você já tem[/b]: os cartões mostram a ilustração do pacote que você assina (qualquer mod com a pasta BanPickIllust). Sem pacote, ou nos campeões que ele não tem, aparece o desenho do próprio jogo.
 [*][b]Centraliza sozinho[/b]: o mod procura o rosto em cada ilustração, de qualquer pacote e de qualquer tamanho, e enquadra o cartão nele. Em algumas artes ele pode errar.
 [*][b]Animações[/b]: entrada da tela, destaque de cada escolha e de cada ban, e a linha do turno, que se fecha com o cronômetro.
+[*][b]Números da escolha[/b]: o cartão abre como na transmissão de cada liga e mostra as taxas de escolha e de vitória do campeão na competição que você está jogando (no CBLOL, só partidas do CBLOL). Em séries Fearless, mostra a presença dele (Fearless PB%). Treinos e exibições não têm números.
+[*][b]Placar da série[/b]: retângulos que enchem a cada vitória, como na transmissão (na LCK, um número). Em branco, na cor do time ou em azul e vermelho.
+[*][b]Series Ban[/b]: em séries Fearless, uma faixa mostra os campeões usados nos mapas anteriores, por rota.
 [*][b]Palco[/b]: um botão troca a lista de campeões pelo palco, com os jogadores dos dois times sentados. Na sua vez, a lista volta sozinha.
 [*][b]Fase de troca[/b]: a arte acompanha o campeão quando ele muda de jogador.
-[*][b]Cores dos times[/b]: as vitórias na série usam a cor do logo de cada time do seu save. Em CBLOL, LCS, LEC e LCP, o visual inteiro também. Não gostou de uma? Troque no seletor, em "Cores dos times".
+[*][b]Cores dos times[/b]: em CBLOL, LCS, LEC e LCP, o visual usa a cor do logo de cada time do seu save. Não gostou de uma? Troque no seletor, em "Cores dos times". Lá você também pode deixar tudo sempre em azul e vermelho ou nas cores da liga (a LEC em azul-claro e laranja, por exemplo). A caixa "Logos brancas" combina com qualquer uma dessas cores.
+[*][b]Prévia ao vivo[/b]: o seletor mostra como o draft vai ficar a cada opção que você muda.
 [*][b]Idioma da liga[/b]: se quiser, LCK em coreano, LPL em chinês e CBLOL em português. Os nomes dos campeões continuam os do jogo. É uma caixa no seletor.
 [*][b]Fonte 8-bit[/b]: opcional, em qualquer visual.
+[*][b]Esconder maestria[/b]: opcional, tira o ícone e a porcentagem de maestria de cima da arte depois da escolha.
 [*][b]Crie o seu[/b]: escolha as cores, a fonte e o logo. Reinicie o jogo depois de pôr um logo novo.
 [/list]
 
-[b]Como usar[/b]: ative o mod, abra o [i]TFM2DraftPicker.exe[/i] na pasta do mod (dentro de steamapps\workshop\content\3009300) e clique em um visual. Ele vale a partir do próximo draft, sem reiniciar o jogo.
+[b]Como usar[/b]: ative o mod, abra o [i]TFM2DraftPicker.exe[/i] na pasta do mod e clique em um visual. Todas as opções ficam nesse programa e valem a partir do próximo draft, sem reiniciar o jogo. A pasta é esta:
+[code]C:\Program Files (x86)\Steam\steamapps\workshop\content\3009300\3864019822[/code]
+Se a sua Steam ou o jogo estiver em outro lugar, a parte antes de "steamapps" muda.
 
 [b]As ilustrações das imagens não vêm no mod, e ele funciona sem elas.[/b] Para ter artes assim, recomendo assinar também o Pixel Base Game Illustration, de Oppi/Meoewi e Leef: https://steamcommunity.com/sharedfiles/filedetails/?id=3833392540 E, para os 8 campeões que faltam nele, o meu complemento: Pixel Base Game Illustration - Missing Champions (Add-on): https://steamcommunity.com/sharedfiles/filedetails/?id=3864023705
 
@@ -52,15 +59,24 @@ The LoL broadcast ban/pick screen inside Teamfight Manager 2.
 [*][b]Uses the art you already have[/b]: the cards show the illustrations of the pack you are subscribed to (any mod with a BanPickIllust folder). Without a pack, or for champions it does not cover, you get the game's own sprites.
 [*][b]Centers by itself[/b]: the mod looks for the face in each illustration, from any pack and of any size, and frames the card around it. It may miss on some of them.
 [*][b]Animations[/b]: screen intro, a highlight for every pick and ban, and a turn line that closes in with the timer.
+[*][b]Pick stats[/b]: the card opens as in each league's broadcast and shows the champion's pick rate and win rate in the competition you are playing (in the LCK, only LCK matches). In Fearless series, it shows the champion's presence (Fearless PB%). Practice and exhibition matches show no numbers.
+[*][b]Series score[/b]: boxes that fill with each win, as on the broadcast (a number in the LCK). White, team colors or blue and red.
+[*][b]Series Ban[/b]: in Fearless series, a strip shows the champions used in earlier games, by role.
 [*][b]Stage[/b]: a button swaps the champion list for the stage, with the players of both teams in their seats. On your turn, the list comes back by itself.
 [*][b]Swap phase[/b]: the art follows each champion when it moves to another player.
-[*][b]Team colors[/b]: series wins use the color of each team's logo in your save. In CBLOL, LCS, LEC and LCP, so does the whole look. Change any of them in the picker, under "Team colors".
+[*][b]Team colors[/b]: in CBLOL, LCS, LEC and LCP, the look uses the color of each team's logo in your save. Change any of them in the picker, under "Team colors".
 [*][b]League language[/b]: optionally, LCK in Korean, LPL in Chinese and CBLOL in Portuguese. Champion names stay as they are in the game. It is a checkbox in the picker.
 [*][b]8-bit font[/b]: optional, on any look.
+[*][b]League colors or always blue-red[/b]: optional, instead of the team colors. League colors are the ones on the broadcast, such as teal and orange for the LEC.
+[*][b]White logos[/b]: a checkbox that works with any of those colors.
+[*][b]Live preview[/b]: the picker shows how the draft will look as you change each option.
+[*][b]Hide champion mastery[/b]: optional, removes the mastery icon and percentage from the splash art once a champion is picked.
 [*][b]Make your own[/b]: pick the colors, the font and the logo. Restart the game after adding a new logo.
 [/list]
 
-[b]How to use[/b]: enable the mod, open [i]TFM2DraftPicker.exe[/i] in the mod folder (inside steamapps\workshop\content\3009300) and click a look. It applies from the next draft on, with no restart.
+[b]How to use[/b]: enable the mod, open [i]TFM2DraftPicker.exe[/i] in the mod folder and click a look. All the options are in that program and apply from the next draft on, with no restart. The folder is:
+[code]C:\Program Files (x86)\Steam\steamapps\workshop\content\3009300\3864019822[/code]
+If your Steam or the game is installed somewhere else, the part before "steamapps" changes.
 
 [b]The illustrations in the images are not included, and the mod works without them.[/b] For art like that, I recommend also subscribing to Pixel Base Game Illustration, by Oppi/Meoewi and Leef: https://steamcommunity.com/sharedfiles/filedetails/?id=3833392540 And, for the 8 champions it does not have, my add-on: Pixel Base Game Illustration - Missing Champions (Add-on): https://steamcommunity.com/sharedfiles/filedetails/?id=3864023705
 

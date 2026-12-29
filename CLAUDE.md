@@ -3,6 +3,21 @@
 Ideia do autor (2026-12-26): a tela de escolha e banimento (ban/pick) do **Teamfight Manager 2** no estilo das transmissões
 de LoL, com o visual de cada liga, como o `../EsportsScoreboards` faz com a partida. Nome da pasta provisório.
 
+**v0.16.0 (2026-12-28):** animações copiadas dos vídeos em `referencias/<liga>/*.mp4`, pedidas pelo autor (seção "Escolha no cartão" abaixo): cartão que alarga com os números,
+luz da vez, "Series Ban" do Fearless e `teams=league` (cores da transmissão: LEC em azul-claro e laranja). Visto no jogo pelo Claude, em uma exibição com números de mentira: LEC inteira, 0,40 ms por quadro.
+**Falta ver:** faixa "Series Ban" (mapa 2 de uma série Fearless), LCK, LPL, Worlds e os números de verdade em um save (log: `numeros`, `series ban`, `serie: escalacao guardada`).
+
+**2026-12-29:** o autor testou a v0.16.0 em um save de repórter: a competição foi achada certa (`LCK edicao 1`), mas com 5 partidas, e o mínimo era 10. Agora qualquer partida serve. Achou a animação pouco
+fluida: saíram os arredondamentos (a API aceita px fracionado), e os números deslizam. **A conferir no log:** `quadros do jogo acima de 25 ms ... em animacao`; se forem muitos, a causa é a leitura
+da arte (PNG de 1140x696) na hora da escolha, e o caminho é carregá-la antes.
+
+**v0.15.0 (2026-12-28):** caixa "Esconder maestria" no seletor (`mastery=0`, desligada por padrão; pedido de um jogador no Workshop): depois da escolha, `hold_slots`
+tira do cartão os campeões preferidos e a porcentagem, também na troca. Pedidos do autor: `teams=choice|sides|league` e `white=1` (desde 2026-12-29 separado, para combinar com qualquer cor; `teams=white` da v0.15.0 ainda vale) (cores à escolha, sempre
+azul e vermelho, logos sempre brancas) e prévia grande ao vivo no seletor (`editor/Sample.cs`: times do save, artes instaladas; o que ela imita do
+mod tem que mudar junto). Logo branca: a API só escurece imagens, então `logos::whiten` recorta pelo contraste e `set_white_logo` a desenha em
+retângulos (mediana 343, até ~1.370 por logo); o telão do palco, que é claro, fica com a colorida. Falta ver tudo no jogo, em um save
+(log: `logo branca`, `desempenho`).
+
 **v0.14.1 (2026-12-27):** os nomes dos campeões são sempre os do jogo, também com o idioma da liga ligado (pedido do autor). O autor testou no jogo (CBLOL) e aprovou; falta ver LCK e LPL, onde a fonte dos nomes também mudou.
 
 **v0.14.0 (2026-12-26):** acha o rosto em qualquer pacote de arte (`focus.rs`, abaixo). Falta ver no jogo com um pacote que não seja o do autor
@@ -55,16 +70,20 @@ liberou rodar o `install.bat` quando for preciso.
   não gira texto: `tools/make_vertical_fonts.py` gera fontes com as letras giradas, uma label por letra (`vertical_name`), com as larguras em
   `src/vertical.tsv`. Só alfabeto latino, até 16 letras; senão fica deitado. O nome do campeão continua deitado.
 - **Cores dos times** (pedido do autor, v0.12.0): `logos.rs` e `editor/TeamColors.cs`, copiados do Scoreboards, com arquivos próprios em `%APPDATA%\TFM2EsportsDraft\`
-  (`teams.tsv`, `teams/`, `team_colors.tsv`). **Um mod não pode depender do outro** (decisão do autor). Valem nas vitórias em todos os visuais, e no visual inteiro
+  (`teams.tsv`, `teams/`, `team_colors.tsv`). **Um mod não pode depender do outro** (decisão do autor). Valem nas vitórias com `score=team`, e no visual inteiro
   em `TEAM_COLORS` (CBLOL, LCS, LEC, LCP; dito pelo autor): nas referências, as cores são dos times (FURIA branca, LØS laranja, LYON dourada). Na LEC, o cartão inteiro. Nos outros, a cor é fixa por lado.
+- **Placar da série** (pedido do autor, 2026-12-29: "copia certinho a estrutura"): retângulos de 26x16 só com contorno, acima das logos, que enchem da esquerda para a direita (medido nos vídeos; o do Worlds
+  mostra um 2 a 1); só na LCK, um número (`Theme::digits`). São nós nossos (`sets_source`, `hold_sets`); os do jogo só aparecem se os times não forem identificados. O nome da partida desceu para baixo das
+  siglas. Cor à escolha: `score=white|team|sides`, branco por padrão, como nas transmissões. Log: `placar: [a, b] de n`. Falta ver no jogo.
 - **Fundo do placar** (pedido do autor, v0.12.0): `BACKDROPS` e `panel_source`. Fica em `main.background.dr_panel`, com o `main.bottom` transparente:
-  dentro do `main.bottom`, taparia as logos do jogo. Imagens nossas, de `tools/make_images.py`. A prévia do seletor repete a lista (`Backdrop`).
+  dentro do `main.bottom`, taparia as logos do jogo. Imagens nossas, de `tools/make_images.py`, refeitas em 2026-12-29 por cima das referências (MSI: vidro estilhaçado; LCP: poeira; LCK: nuvens roxas). O autor sugeriu o Gemini; feito por código, para não
+  depender de login nem de licença. A prévia do seletor repete a lista (`Backdrop`).
 - Testar o seletor fora do jogo: mudar `APPDATA` **não** isola (o .NET usa a pasta real); trocar o campo `Config.Dir` por reflexão antes de tudo.
 - **Criador de visuais** (pedido do autor): `editor/CustomTheme.cs`, como no Scoreboards. Grava em `%APPDATA%\TFM2EsportsDraft\` o
   `custom.tsv` (pasta das logos na 1ª linha; depois, linhas no formato do `themes.tsv`, id `user_<n>`) e `user_<n>.png`; a logo que o jogo
   lê é `ui/logo_user_<n>.png`, refeita ao abrir o seletor. O jogador escolhe 5 cores; `Derive` calcula o resto e escurece fundo claro.
   Cores valem no draft seguinte; logo nova, só reiniciando o jogo (`USER_LOGOS`). Os `user_*` da pasta instalada são do autor: não publicar.
-- Bans: a arte instalada cobre o quadrado do jogo (`set_ban_art`). Vários de uma vez ("Finish Ban/Pick Now") = desenho do jogo.
+- Bans: a arte instalada cobre o quadrado do jogo (`set_ban_art`), com a altura inteira dela (`face_rect`, `part` = 1): só o rosto cortava a imagem, e dois jogadores reclamaram no Workshop. Vários de uma vez ("Finish Ban/Pick Now") = desenho do jogo.
 - Nome de campeão lido do jogo é uma chave de tradução ("#asset/base/text/..."): só a label converte.
 - `dr_board` cobre o que o jogo tem em `main.bottom`: fundo atrás dos bans vai em `main.background` (`dr_strip_<lado>`).
 - A tag no nome ("T1 Faker") vem do mod EsportsNames, do autor. `team_tag` só a separa se os cinco nomes começam igual; sem ela, o placar
@@ -80,7 +99,24 @@ liberou rodar o `install.bat` quando for preciso.
   2026-12-27). Internacionais e as outras ligas ficam em inglês. Nas referências, LCK e LPL usam **inglês** no placar, e só
   o CBLOL mistura ("LADO AZUL"). Os textos do próprio jogo ("Bo1", nome da partida) seguem o idioma dele.
 - **Acabamento** (v0.13.0): sombra do lado do nome em pé (`shade_<lado>.png`), divisórias inteiras nesses visuais, linha embaixo no CBLOL, e na
-  LEC o degradê contínuo entre os cartões (`fade_<lado>.png`) e névoa (`fog.png`): imagens de 800 px, e cada cartão mostra um quinto.
+  LEC o degradê contínuo entre os cartões (`fade_<lado>.png`) e água ou fogo (`fog_<lado>.png` = luz, `smoke_<lado>.png` = sombra, nas cores de `theme::flow`): imagens de 800 px, e cada cartão mostra um quinto.
+
+## Escolha no cartão, números e Series Ban (v0.16.0)
+
+- Tempos medidos nos vídeos (constantes no topo do `board.rs`). Nome em pé: a escolha vai de 160 para 320 px e as outras quatro do lado encolhem para 120 (`widths`, soma sempre 800);
+  os números entram depois, do lado oposto ao nome. LCK: a arte aparece aos poucos e vira um cartão branco com "WIN%". LPL: o cartão **da vez** alarga, e a arte sobre o lado inteiro dura mais.
+  No padrão e nos visuais deitados, os números entram no destaque de 800 px. Quem fica em qual grupo: `Theme::in_card` e `Theme::grow`.
+- `place_cards` só escreve quando a largura muda; `hold_slots` repete a largura nos cartões do jogo a cada quadro. O que é do lado direito do cartão fica ancorado, para acompanhar.
+- `stats.rs`: números só da **competição em jogo** (pedido do autor), na edição de agora (split); com menos de 10 partidas nela, completa com a edição anterior; sem edição anterior, mostra com as que houver. Até 300 partidas, 1 ms por quadro. A ordem vem do id do registro.
+  A competição é a da próxima partida não decidida entre os dois times (`Find`): `League`/`Tournament` listam as edições, e elas, as partidas. No mata-mata o time pode vir como `WinnerOf`, `LoserOf` ou posição na tabela
+  (`LeagueRank`...: não resolvida; vale a edição em que os dois já jogaram). Sem achar (treino, exibição), sem números. Log: `numeros: competicao ...`.
+  **Os números seguem o modo do draft em andamento** (pedido do autor): no normal, "Pick rate" e "Win rate"; em Fearless, "Fearless PB%", só com as partidas Fearless e descontando as em que o
+  campeão já tinha saído (`FearlessHard`). No mapa 1 a API não diz o modo: vale o da partida mais nova do save (é uma opção do save inteiro). Com menos de 10 partidas Fearless, ficam as taxas normais. **Exibição não tem histórico: sem números.**
+- Series Ban: `series::remember` guarda a escalação final de cada mapa; com o jogo reaberto no meio da série, vem do save. A API não diz o modo: a faixa só aparece se a grade
+  marca um campeão dos mapas anteriores (`fearless_x`/`fearless_icon`). Os botões vão para a direita, abaixo das habilidades; na troca ela some, porque cobriria "Confirm Swap".
+- **Prévia em HTML** (pedido do autor, 2026-12-29: "sempre me envie" ao mexer em animação): `python tools/preview_animation.py` grava `referencias/previas/animacao.html`, com "antes" e "agora".
+  Os tempos vêm do `board.rs`; as contas são cópias em JavaScript. Só visuais de nome em pé, sem o destaque dos bans. Travada só se vê no jogo.
+- Testar pelo computador (computer use): o jogo só aceita clique de verdade, em tela cheia, e o primeiro clique só dá foco. O autor prefere rodar o jogo ele mesmo (2026-12-28).
 
 ## Publicar no Workshop
 
@@ -98,6 +134,8 @@ liberou rodar o `install.bat` quando for preciso.
 - Medido no log da v0.12.4: a busca das vitórias no save levava ~550 ms de uma vez, até três vezes por draft (aos 0, 4 e 10 s). Agora
   é aos poucos, 1 ms por quadro (`series::Search`): a API só atende dentro do quadro, então não dá para usar outra thread.
 - Os bonecos (~1.000 retângulos) só são montados quando o palco aparece. O log fica aberto e vira `mod.old.log` acima de 1 MB.
+- Elencos (`stage::Rosters`): ler todos os atletas de uma vez, ao abrir o palco, travava 0,4 s em um save adiantado (log de 2026-12-29). Agora é aos poucos, desde a abertura do draft, e os bonecos entram um por quadro.
+  **Falta ver no jogo** (log: `elencos`, e o `pior` do `desempenho` com o palco aberto).
 - `desempenho: montar ..., media ..., pior ...` sai no log ao fim de cada draft: é a medida do custo por quadro.
 - Não espaçar `hold_slots`, `hold_list` e `hold_buttons`, nem condicioná-los à posição lida: o jogo reescreve os nós a cada quadro, e a posição é
   a do quadro anterior.

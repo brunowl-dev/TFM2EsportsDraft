@@ -24,6 +24,8 @@ pub struct Theme {
     pub color: [&'static str; 2],
     /// Cor de cada time, nas vitórias da série: a do logo, ou a do lado se não foi lida.
     pub team: [&'static str; 2],
+    /// Cor das vitórias no placar da série, à escolha do jogador (`score`): branco, a do time ou azul e vermelho.
+    pub score: [&'static str; 2],
     pub card: [[&'static str; 2]; 2],
     /// Quanto os cartões perto do centro se aproximam da cor do painel (0 a 1).
     pub fade: f32,
@@ -35,6 +37,10 @@ pub struct Theme {
     pub stripes: bool,
     /// Idioma da liga (`ko`, `zh-hans`, `pt-BR`), se o jogador o ligou; vazio = inglês, e os campeões no do jogo: ver `lang`.
     pub lang: &'static str,
+    /// Sem a maestria sobre a arte de quem já escolheu (`mastery=0`).
+    pub hide_mastery: bool,
+    /// Logos dos times em branco no placar (`white=1`): ver `logos::white`.
+    pub white_logos: bool,
 }
 
 impl Theme {
@@ -48,14 +54,35 @@ impl Theme {
         format!("{} size: {};", font(if self.font == PIXEL { PIXEL_SMALL } else { self.font }), self.px(size, 12))
     }
 
+    /// Quanto o cartão alarga: o da escolha nas transmissões de nome em pé, e o da vez na LPL (medidos nos vídeos).
+    pub fn grow(&self) -> f32 {
+        if self.vertical { 160.0 } else if self.id == "lpl" { 136.0 } else { 0.0 }
+    }
+
+    /// O placar da série é um número, e não um retângulo por vitória (visto no vídeo).
+    pub fn digits(&self) -> bool {
+        self.id == "lck"
+    }
+
+    /// A escolha aparece no próprio cartão; nos outros visuais, a arte cobre o lado inteiro.
+    pub fn in_card(&self) -> bool {
+        self.vertical || self.id == "lck"
+    }
+
     fn pixelated(&self) -> Theme {
         Theme { font: PIXEL, title: PIXEL, size: 16, ..*self }
     }
 
-    /// Com as cores dos times: nas vitórias, sempre; no resto, só onde a transmissão também usa.
-    fn dyed(&self, colors: [Rgb; 2]) -> Theme {
+    /// Sempre azul e vermelho (`teams=sides`): as cores do visual padrão. Nele e nos do jogador, que têm as
+    /// cores que ele escolheu, só as vitórias mudam.
+    fn sided(&self) -> Theme {
+        self.dyed(THEMES[0].color.map(rgb), self.id != THEMES[0].id && !is_user(self.id))
+    }
+
+    /// Com as cores dos times: nas vitórias, sempre; no resto, só onde a transmissão também usa, ou em `all`.
+    fn dyed(&self, colors: [Rgb; 2], all: bool) -> Theme {
         let team = colors.map(|[r, g, b]| leak(format!("#{r:02x}{g:02x}{b:02x}")));
-        if !TEAM_COLORS.contains(&self.id) {
+        if !all && !TEAM_COLORS.contains(&self.id) {
             return Theme { team, ..*self };
         }
         // Na LEC, quem tem a cor do time é o cartão inteiro, e os bans são escuros. Escurecido, para o nome branco aparecer.
@@ -75,6 +102,9 @@ impl Theme {
     }
 }
 
+/// Como nas transmissões.
+const WHITE: &str = "#f4f4f4";
+
 pub static THEMES: LazyLock<Vec<Theme>> = LazyLock::new(|| include_str!("themes.tsv").lines().skip(1).filter_map(parse).collect());
 static CURRENT: RwLock<Option<&'static Theme>> = RwLock::new(None);
 /// Logos dos visuais do jogador que já existiam quando o jogo abriu: é quando ele carrega as imagens.
@@ -87,17 +117,25 @@ static USER_LOGOS: LazyLock<HashSet<String>> = LazyLock::new(|| {
 /// Transmissões com as cores dos times, e não uma fixa por lado (vistas nas referências).
 const TEAM_COLORS: [&str; 4] = ["lec", "lcs", "lcp", "cblol"];
 /// Fundo do placar de cada transmissão: textura fixa e luz do lado da vez (vistos nas referências). As outras têm só o degradê.
-const BACKDROPS: [(&str, Option<&str>, Option<&str>); 5] = [
+const BACKDROPS: [(&str, Option<&str>, Option<&str>); 6] = [
     ("cblol", None, Some("glow_edge")),
     ("lcs", None, Some("glow_edge")),
     ("lec", None, Some("glow_corner")),
     ("lcp", Some("dust"), None),
+    ("lck", Some("nebula"), None),
     ("msi", Some("cracks"), None),
 ];
 
 /// (textura, luz): nomes das imagens em `ui/`.
 pub fn backdrop() -> (Option<&'static str>, Option<&'static str>) {
     BACKDROPS.iter().find(|b| b.0 == current().id).map_or((None, None), |b| (b.1, b.2))
+}
+
+/// Luz e sombra das nuvens da LEC sobre os cartões da cor `c`: fogo nas cores quentes, água nas outras.
+pub fn flow(c: &str) -> [String; 2] {
+    let [r, _, b] = rgb(c);
+    let warm = r as i32 > b as i32 + 60;
+    [mix(c, if warm { "#ffd030" } else { "#ffffff" }, 0.45), mix(c, if warm { "#6a0808" } else { "#000000" }, 0.7)]
 }
 
 /// Mais escura, para não brilhar mais que as artes e os textos: as claras, bastante.
@@ -151,6 +189,7 @@ fn parse(line: &'static str) -> Option<Theme> {
         vertical: c[6] == "side",
         color: [rgb(7)?, rgb(8)?],
         team: [rgb(7)?, rgb(8)?],
+        score: [WHITE; 2],
         card: [[rgb(9)?, rgb(10)?], [rgb(11)?, rgb(12)?]],
         fade: c[13].parse().ok()?,
         panel: [rgb(14)?, rgb(15)?],
@@ -159,6 +198,8 @@ fn parse(line: &'static str) -> Option<Theme> {
         ban: [rgb(19)?, rgb(20)?],
         stripes: c[21] == "1",
         lang: "",
+        hide_mastery: false,
+        white_logos: false,
     })
 }
 
@@ -174,6 +215,14 @@ pub fn logo() -> Option<String> {
 
 fn value<'a>(config: &'a str, key: &str) -> &'a str {
     config.lines().filter_map(|l| l.trim_start_matches('\u{feff}').split_once('=')).find(|(k, _)| k.trim() == key).map_or("", |(_, v)| v.trim())
+}
+
+/// Combina com qualquer `teams`. Na v0.15.0 era um dos valores dele: vale até o jogador mexer na caixa.
+fn white_logos(config: &str) -> bool {
+    match value(config, "white") {
+        "" => value(config, "teams") == "white",
+        v => v == "1",
+    }
 }
 
 /// Sem escolha, ou com um id que não existe, vale o primeiro da tabela.
@@ -198,12 +247,26 @@ pub fn load(teams: impl Fn([Rgb; 2]) -> Option<[Rgb; 2]>) {
         if value(&config, "local") == "1" {
             theme.lang = crate::lang::of(theme.id);
         }
-        if let Some(colors) = teams(theme.color.map(rgb)) {
-            theme = theme.dyed(colors);
+        theme.hide_mastery = value(&config, "mastery") == "0";
+        theme.white_logos = white_logos(&config);
+        let mode = value(&config, "teams");
+        let chosen = teams(theme.color.map(rgb));
+        // A cor do time vale aqui também quando o resto do visual usa outra.
+        theme.score = match value(&config, "score") {
+            "team" => chosen.map_or(theme.team, |c| c.map(|[r, g, b]| leak(format!("#{r:02x}{g:02x}{b:02x}")))),
+            "sides" => THEMES[0].color,
+            _ => [WHITE; 2],
+        };
+        if mode == "sides" {
+            theme = theme.sided();
+        } else if mode == "league" {
+            // As da tabela já são as da transmissão: azul-claro e laranja na LEC, por exemplo.
+        } else if let Some(colors) = chosen {
+            theme = theme.dyed(colors, false);
         }
         *now = Some(Box::leak(Box::new(theme)));
     }
-    crate::log_line(&format!("visual: {} ({}) idioma {:?} times {:?}", current().id, current().font, current().lang, current().team));
+    crate::log_line(&format!("visual: {} ({}) idioma {:?} times {:?} placar {:?} sem maestria {} logos brancas {}", current().id, current().font, current().lang, current().team, current().score, current().hide_mastery, current().white_logos));
 }
 
 /// Fonte do mod, para depois de um estilo do jogo.
@@ -262,8 +325,18 @@ mod tests {
     }
 
     #[test]
+    fn always_blue_and_red() {
+        let sides = THEMES[0].color;
+        for t in THEMES.iter().map(Theme::sided) {
+            assert_eq!((t.color, t.team), (sides, sides), "{}", t.id);
+        }
+        let own = Theme { id: "user_1", color: ["#111111", "#222222"], ..THEMES[1] }.sided();
+        assert_eq!((own.color, own.team), (["#111111", "#222222"], sides));
+    }
+
+    #[test]
     fn team_colors_follow_the_broadcast() {
-        let by = |id: &str| THEMES.iter().find(|t| t.id == id).unwrap().dyed([[236, 238, 244], [237, 37, 109]]);
+        let by = |id: &str| THEMES.iter().find(|t| t.id == id).unwrap().dyed([[236, 238, 244], [237, 37, 109]], false);
         let (cblol, msi) = (by("cblol"), by("msi"));
         assert_eq!((cblol.color, cblol.team), (["#eceef4", "#ed256d"], ["#eceef4", "#ed256d"]));
         assert_eq!(cblol.sep, ["#eceef4b0", "#ed256db0"]);
@@ -274,6 +347,19 @@ mod tests {
         assert_eq!((msi.color, msi.team[1]), (["#2f93f5", "#e8323a"], "#ed256d"));
         for id in TEAM_COLORS.into_iter().chain(BACKDROPS.map(|b| b.0)) {
             assert!(THEMES.iter().any(|t| t.id == id));
+        }
+    }
+
+    #[test]
+    fn fire_only_on_warm_colors() {
+        assert_eq!(flow("#ff7a2e"), ["#ffa12f", "#972a13"]);
+        assert_eq!(flow("#1fd6bd")[1], "#094039");
+    }
+
+    #[test]
+    fn white_logos_with_any_colors() {
+        for (config, on) in [("", false), ("teams=league\nwhite=1", true), ("teams=white", true), ("teams=white\nwhite=0", false)] {
+            assert_eq!(white_logos(config), on, "{config}");
         }
     }
 

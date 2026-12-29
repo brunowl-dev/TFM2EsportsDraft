@@ -3,7 +3,9 @@
 
 use mod_api_stable::{RecordKindV1, StableClient};
 
-use crate::{log_line, players, SIDES};
+use std::time::{Duration, Instant};
+
+use crate::{log_line, players, series, SIDES};
 
 const ROOT: &str = "main.background.dr_stage";
 /// Camadas de 480x270, ampliadas 4x. A cor é a transparência das luzes.
@@ -61,37 +63,31 @@ pub fn show(ctx: &mut StableClient<'_>, visible: bool) {
     ctx.ui_set_visible(ROOT, visible);
 }
 
-/// Logos, nomes e bonecos. false = os textos do jogo ainda não estão prontos.
-pub fn fill(ctx: &mut StableClient<'_>, labels: &[Vec<String>; 2]) -> bool {
-    let names = SIDES.map(|side| ctx.ui_text(&format!("main.bottom.{side}_side.name")).unwrap_or_default());
-    if names.iter().chain(labels.iter().flatten()).any(|n| n.trim().is_empty()) || labels.iter().any(Vec::is_empty) {
-        return false;
-    }
-    let ids = teams(ctx, &names);
-    let roster = rosters(ctx, ids);
-    let mut rects = 0;
-    for (s, side) in SIDES.iter().enumerate() {
-        ctx.ui_set_text(&format!("{ROOT}.team_{side}"), names[s].trim());
-        let logo = ids[s].and_then(|id| ctx.record_get_string(RecordKindV1::Team, id, "logo"));
-        for i in 0..LOGOS[s].len() {
-            let path = format!("{ROOT}.logo_{side}_{i}");
-            let ok = logo.as_ref().is_some_and(|l| ctx.ui_set_team_logo(&path, l));
-            ctx.ui_set_visible(&path, ok);
+/// Lugares do palco, dos dois lados.
+pub const SEATS: usize = 10;
+
+/// Os logos e nomes dos times (com o primeiro) e o boneco do lugar `n`: um por quadro, para não travar.
+pub fn seat(ctx: &mut StableClient<'_>, labels: &[Vec<String>; 2], rosters: &Rosters, n: usize) {
+    if n == 0 {
+        for (s, side) in SIDES.iter().enumerate() {
+            let name = ctx.ui_text(&format!("main.bottom.{side}_side.name")).unwrap_or_default();
+            ctx.ui_set_text(&format!("{ROOT}.team_{side}"), name.trim());
+            let logo = rosters.teams[s].and_then(|id| ctx.record_get_string(RecordKindV1::Team, id, "logo"));
+            for i in 0..LOGOS[s].len() {
+                let path = format!("{ROOT}.logo_{side}_{i}");
+                let ok = logo.as_ref().is_some_and(|l| ctx.ui_set_team_logo(&path, l));
+                ctx.ui_set_visible(&path, ok);
+            }
+            log_line(&format!("palco {side}: time={name:?} {:?} logo={logo:?}", rosters.teams[s]));
         }
-        for (i, label) in labels[s].iter().enumerate().take(5) {
-            let id = player_of(label, &roster[s]);
-            let look = id.map(|id| players::look(ctx, id)).unwrap_or_default();
-            let chair = CHAIRS[s] + CHAIR_GAP * i as i32;
-            let source = players::source(&format!("p_{side}_{i}"), &look, chair, s == 0);
-            rects += source.matches(":color").count();
-            let ok = ctx.ui_spawn_source(&format!("{ROOT}.seats"), &source);
-            let face = id.and_then(|id| ctx.record_get_json(RecordKindV1::Athlete, id, "face"));
-            log_line(&format!("palco {side} {i}: {label:?} ok={ok} {look:?} face={face:?}"));
-        }
-        log_line(&format!("palco {side}: time={:?} {:?} logo={logo:?}", names[s], ids[s]));
     }
-    log_line(&format!("bonecos: {rects} retangulos"));
-    true
+    let (s, i) = (n / 5, n % 5);
+    let Some(label) = labels[s].get(i) else { return };
+    let id = player_of(label, &rosters.found[s]);
+    let look = id.map(|id| players::look(ctx, id)).unwrap_or_default();
+    let source = players::source(&format!("p_{}_{i}", SIDES[s]), &look, CHAIRS[s] + CHAIR_GAP * i as i32, s == 0);
+    let ok = ctx.ui_spawn_source(&format!("{ROOT}.seats"), &source);
+    log_line(&format!("palco {} {i}: {label:?} ok={ok} {look:?}, {} retangulos", SIDES[s], source.matches(":color").count()));
 }
 
 /// Um quadro da animação: `t` são os segundos desde que o draft abriu.
@@ -114,18 +110,53 @@ pub fn animate(ctx: &mut StableClient<'_>, t: f32, last: f32) {
     }
 }
 
-/// Jogadores de cada time: id e nome no save.
-fn rosters(ctx: &StableClient<'_>, ids: [Option<usize>; 2]) -> [Vec<(usize, String)>; 2] {
-    let mut roster: [Vec<(usize, String)>; 2] = Default::default();
-    for id in ctx.athlete_ids() {
-        let Some(team) = ctx.record_get_i64(RecordKindV1::Athlete, id, "contract.InContract.team_id") else { continue };
-        for (s, t) in ids.iter().enumerate() {
-            if t.is_some_and(|t| t as i64 == team) {
-                roster[s].push((id, ctx.athlete_name(id).unwrap_or_default().trim().to_string()));
+/// Jogadores de cada time: id e nome no save. Lidos aos poucos: um save adiantado tem milhares de atletas, e de uma vez
+/// travavam o jogo por 0,4 s (log da v0.16.0, antes de publicar).
+pub struct Rosters {
+    teams: [Option<usize>; 2],
+    left: Vec<usize>,
+    found: [Vec<(usize, String)>; 2],
+    total: usize,
+    spent: Duration,
+}
+
+impl Rosters {
+    /// None = os nomes dos times ainda não estão na tela.
+    pub fn new(ctx: &StableClient<'_>) -> Option<Self> {
+        let names = SIDES.map(|side| ctx.ui_text(&format!("main.bottom.{side}_side.name")).unwrap_or_default());
+        if names.iter().any(|n| n.trim().is_empty()) {
+            return None;
+        }
+        let teams = teams(ctx, &names);
+        let left = if teams == [None; 2] { Vec::new() } else { ctx.athlete_ids() };
+        Some(Rosters { teams, total: left.len(), left, found: Default::default(), spent: Duration::ZERO })
+    }
+
+    pub fn ready(&self) -> bool {
+        self.left.is_empty()
+    }
+
+    /// Um pouco por quadro. true = acabou agora.
+    pub fn step(&mut self, ctx: &StableClient<'_>) -> bool {
+        if self.ready() {
+            return false;
+        }
+        let start = Instant::now();
+        while start.elapsed() < series::SLICE {
+            let Some(id) = self.left.pop() else { break };
+            let Some(team) = ctx.record_get_i64(RecordKindV1::Athlete, id, "contract.InContract.team_id") else { continue };
+            for (s, t) in self.teams.iter().enumerate() {
+                if t.is_some_and(|t| t as i64 == team) {
+                    self.found[s].push((id, ctx.athlete_name(id).unwrap_or_default().trim().to_string()));
+                }
             }
         }
+        self.spent += start.elapsed();
+        if self.ready() {
+            log_line(&format!("elencos: {:?} jogadores, {} atletas em {:?}", self.found.each_ref().map(Vec::len), self.total, self.spent));
+        }
+        self.ready()
     }
-    roster
 }
 
 /// O jogo corta os nomes compridos ("BrokenBl..."): o começo que sobrou.
@@ -133,15 +164,11 @@ pub fn cut(name: &str) -> Option<&str> {
     name.trim().strip_suffix("...").or_else(|| name.trim().strip_suffix('…')).map(str::trim_end).filter(|n| !n.is_empty())
 }
 
-/// Troca os nomes cortados pelos inteiros, que estão no save.
-pub fn full_names(ctx: &StableClient<'_>, s: usize, names: &[String]) -> Vec<String> {
-    if !names.iter().any(|n| cut(n).is_some()) {
-        return names.to_vec();
-    }
-    let teams_on_screen = SIDES.map(|side| ctx.ui_text(&format!("main.bottom.{side}_side.name")).unwrap_or_default());
-    let roster = rosters(ctx, teams(ctx, &teams_on_screen)).into_iter().nth(s).unwrap_or_default();
+/// Troca os nomes cortados pelos inteiros, que estão no save. Sem os elencos, ficam como estão.
+pub fn full_names(names: &[String], s: usize, rosters: Option<&Rosters>) -> Vec<String> {
+    let roster = rosters.map_or(&[][..], |r| &r.found[s]);
     names.iter().map(|n| {
-        let id = cut(n).and_then(|_| player_of(n, &roster));
+        let id = cut(n).and_then(|_| player_of(n, roster));
         id.and_then(|id| roster.iter().find(|r| r.0 == id)).map_or_else(|| n.clone(), |r| r.1.clone())
     }).collect()
 }
@@ -194,6 +221,10 @@ mod tests {
         // G2 na v0.12.0: o jogo cortou o nome, e o EsportsNames não pôs a sigla.
         let g2 = vec![(1, "BrokenBlade".to_string()), (2, "Hans Sama".to_string()), (3, "Hans Zwei".to_string())];
         assert_eq!((player_of("BrokenBl...", &g2), player_of("G2 Broken…", &g2)), (Some(1), Some(1)));
+        let rosters = Rosters { teams: [None; 2], left: vec![], found: [vec![], g2.clone()], total: 3, spent: Duration::ZERO };
+        let names = ["BrokenBl...".to_string(), "Labrov".to_string()];
+        assert_eq!(full_names(&names, 1, Some(&rosters)), ["BrokenBlade", "Labrov"]);
+        assert_eq!(full_names(&names, 1, None), names);
         assert_eq!((player_of("Hans...", &g2), player_of("...", &g2)), (None, None));
     }
 }

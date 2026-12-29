@@ -18,7 +18,7 @@ namespace TFM2DraftPicker
         static string ListPath { get { return Path.Combine(Config.Dir, "teams.tsv"); } }
         static string ChosenPath { get { return Path.Combine(Config.Dir, "team_colors.tsv"); } }
 
-        readonly Dictionary<string, string> chosen = new Dictionary<string, string>();
+        readonly Dictionary<string, string> chosen = Chosen();
         readonly FlowLayoutPanel list = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(8, 0, 0, 0) };
         readonly List<IDisposable> images = new List<IDisposable>();
         readonly ToolTip tip = new ToolTip();
@@ -28,7 +28,16 @@ namespace TFM2DraftPicker
             return File.Exists(path) ? File.ReadAllLines(path).Select(l => l.Split('\t')).Where(v => v.Length > 1 && v[0] != "").ToArray() : new string[0][];
         }
 
-        static bool IsColor(string s) { return Regex.IsMatch(s, "^#[0-9a-fA-F]{6}$"); }
+        public static string[][] Teams() { return ReadTable(ListPath); }
+
+        public static Dictionary<string, string> Chosen()
+        {
+            var chosen = new Dictionary<string, string>();
+            foreach (string[] v in ReadTable(ChosenPath).Where(v => IsColor(v[1]))) chosen[v[0]] = v[1];
+            return chosen;
+        }
+
+        public static bool IsColor(string s) { return Regex.IsMatch(s, "^#[0-9a-fA-F]{6}$"); }
 
         public TeamColors()
         {
@@ -41,8 +50,7 @@ namespace TFM2DraftPicker
             Rectangle screen = Screen.PrimaryScreen.WorkingArea;
             ClientSize = new Size(Math.Min(1130, screen.Width - 40), Math.Min(720, screen.Height - 80));
 
-            string[][] teams = ReadTable(ListPath);
-            foreach (string[] v in ReadTable(ChosenPath).Where(v => IsColor(v[1]))) chosen[v[0]] = v[1];
+            string[][] teams = Teams();
 
             var top = new Panel { Dock = DockStyle.Top, Height = 76 };
             var search = new TextBox { Location = new Point(12, 10), Size = new Size(240, 28), AccessibleName = PickerForm.L("Procurar time", "Find team", "팀 찾기", "查找队伍") };
@@ -83,7 +91,7 @@ namespace TFM2DraftPicker
             reset.Left = 232;
             reset.AccessibleName = PickerForm.L("Cor do logo: ", "Logo color: ", "로고 색상: ", "徽标颜色：") + name;
             tip.SetToolTip(pick, name);
-            Bitmap small = ReadLogo(logo);
+            Bitmap small = ReadLogo(logo, 48);
             if (small != null) images.Add(small);
             Func<string> now = () => chosen.ContainsKey(name) ? chosen[name] : auto;
             Action show = () =>
@@ -130,7 +138,7 @@ namespace TFM2DraftPicker
             else chosen[name] = color;
         }
 
-        static Bitmap ReadLogo(string number)
+        public static Bitmap ReadLogo(string number, int side)
         {
             string path = Path.Combine(Config.Dir, "teams", number + ".png");
             if (number == "" || !File.Exists(path)) return null;
@@ -138,12 +146,12 @@ namespace TFM2DraftPicker
             {
                 using (Image full = PickerForm.ReadImage(path))
                 {
-                    float k = 48f / Math.Max(full.Width, full.Height);
-                    var b = new Bitmap(48, 48);
+                    float k = (float)side / Math.Max(full.Width, full.Height);
+                    var b = new Bitmap(side, side);
                     using (Graphics g = Graphics.FromImage(b))
                     {
                         g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                        g.DrawImage(full, (48 - full.Width * k) / 2, (48 - full.Height * k) / 2, full.Width * k, full.Height * k);
+                        g.DrawImage(full, (side - full.Width * k) / 2, (side - full.Height * k) / 2, full.Width * k, full.Height * k);
                     }
                     return b;
                 }

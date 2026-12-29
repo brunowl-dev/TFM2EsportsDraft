@@ -11,6 +11,7 @@ mod logos;
 mod players;
 mod series;
 mod stage;
+mod stats;
 mod theme;
 
 use std::fs::File;
@@ -102,6 +103,14 @@ struct Splash {
     placed: bool,
 }
 
+/// Escolha que se mostra no próprio cartão: ver `Theme::in_card`.
+struct Reveal {
+    card: usize,
+    champ: String,
+    start: f32,
+    numbers: bool,
+}
+
 /// Tempo que o mod gasta em um draft: vai para o log no fim dele.
 #[derive(Default)]
 struct Cost {
@@ -110,6 +119,10 @@ struct Cost {
     build: Duration,
     total: Duration,
     worst: Duration,
+    /// Quadros do jogo inteiro (não só do mod) que passaram de 25 ms: no draft todo, e com um destaque na tela. E o pior de cada.
+    slow: [u32; 2],
+    gap: [Duration; 2],
+    last: Option<Instant>,
 }
 
 impl Cost {
@@ -123,9 +136,22 @@ impl Cost {
         self.frames += 1;
     }
 
+    /// Intervalo entre os quadros: é ele que o jogador vê travar, também quando a culpa é da leitura de uma imagem.
+    fn pace(&mut self, now: Instant, moving: bool) {
+        let gap = self.last.replace(now).map_or(Duration::ZERO, |last| now - last);
+        // O quadro que monta a tela é medido à parte.
+        if self.frames > 1 && gap > Duration::from_millis(25) {
+            self.slow[0] += 1;
+            self.slow[1] += u32::from(moving);
+            for worst in &mut self.gap[..=usize::from(moving)] {
+                *worst = gap.max(*worst);
+            }
+        }
+    }
+
     fn report(&self) -> String {
         let mean = self.total / (self.frames - 1).max(1);
-        format!("desempenho: montar {:?}, depois {} quadros, media {mean:?}, pior {:?}", self.build, self.frames - 1, self.worst)
+        format!("desempenho: montar {:?}, depois {} quadros, media {mean:?}, pior {:?}; quadros do jogo acima de 25 ms: {}, {} em animacao, pior {:?}, em animacao {:?}", self.build, self.frames - 1, self.worst, self.slow[0], self.slow[1], self.gap[0], self.gap[1])
     }
 }
 
@@ -145,7 +171,9 @@ struct State {
     /// O mesmo para os botões; dentro, None = escondidos por um aviso.
     buttons: Option<Option<bool>>,
     my_turn: bool,
-    filled: bool,
+    /// Elencos dos dois times, e quantos bonecos já estão no palco.
+    rosters: Option<stage::Rosters>,
+    seated: usize,
     slots: [Vec<String>; 2],
     names: [Vec<String>; 2],
     /// Os mesmos, sem o corte do jogo: ver `stage::full_names`.
@@ -173,6 +201,21 @@ struct State {
     bans: Option<Vec<String>>,
     /// Destaques de cada lado, na ordem: o primeiro está em andamento.
     splash: [Vec<Splash>; 2],
+    /// Escolha que cada lado mostra agora no cartão.
+    reveal: [Option<Reveal>; 2],
+    /// Cartão cujos números estão apagando porque o lado já escolheu de novo, e desde quando.
+    leaving: [Option<(usize, f32)>; 2],
+    /// Quanto cada cartão está aberto (0 a 1), e as larguras que estão na tela: ver `board::widths`.
+    open: [[f32; 5]; 2],
+    widths: [[f32; 5]; 2],
+    /// Os dois times no save, e o histórico dos campeões na competição deles.
+    pair: Option<[usize; 2]>,
+    stats: stats::Stats,
+    /// Nomes dos times, para guardar a escalação deste mapa.
+    teams: [String; 2],
+    /// Campeões dos mapas anteriores, e se a faixa "Series Ban" já está na tela.
+    maps: Vec<[series::Lineup; 2]>,
+    series: bool,
     /// Cartões brilhando: lado, cartão e o segundo em que começou.
     locks: Vec<(usize, usize, f32)>,
     /// Tamanho do desenho de cada cartão na última olhada, durante a troca.
@@ -192,6 +235,8 @@ struct State {
     /// Vitórias na série, e quantas vezes já procurou: ver `series`.
     wins: Option<[usize; 2]>,
     wins_tries: usize,
+    /// Placar que já está na tela: vitórias necessárias e as de cada time.
+    sets: Option<(usize, [usize; 2])>,
     search: Option<series::Search>,
     /// Campeões da grade: reler os 80 nomes a cada olhada custava mais que a olhada.
     grid: Vec<String>,
@@ -213,11 +258,14 @@ impl StableExtension for Client {
         if !ctx.ui_exists(DRAFT) {
             if st.cost.frames > 0 {
                 log_line(&std::mem::take(&mut st.cost).report());
+                remember_map(&mut st);
             }
             return;
         }
         self.frame(ctx, &mut st);
         st.cost.add(start.elapsed());
+        let moving = (0..2).any(|s| st.reveal[s].is_some() || !st.splash[s].is_empty());
+        st.cost.pace(start, moving);
     }
 }
 
@@ -245,12 +293,19 @@ impl Client {
             if !ctx.ui_exists(MARKER) {
                 return;
             }
-            *st = State { opened: Some(Instant::now()), ..State::default() };
+            // A tela pode ser remontada no meio do mesmo mapa: aí ele ainda não acabou, e nada é guardado.
+            *st = State { opened: Some(Instant::now()), maps: series::played(&names), teams: names, ..State::default() };
             board::build(ctx);
+            if theme::current().white_logos {
+                for (s, logo) in emblems.iter().enumerate() {
+                    board::set_white_logo(ctx, s, logo.as_deref());
+                }
+            }
             spawn_buttons(ctx);
         }
         let t = st.opened.map_or(0.0, |o| o.elapsed().as_secs_f32());
         if !st.swap && ctx.ui_visible("main.swap") == Some(true) {
+            (0..2).for_each(|s| self.stop_reveal(ctx, st, s));
             start_swap(ctx, st, t);
         }
         // O tempo corre: quando a vez chega, a lista volta. Só nesse instante, para o botão continuar valendo.
@@ -280,6 +335,7 @@ impl Client {
             let names = SIDES.map(|side| ctx.ui_text(&format!("main.bottom.{side}_side.name")).unwrap_or_default());
             let teams = stage::teams(ctx, &names);
             if let [Some(a), Some(b)] = teams {
+                st.pair = Some([a, b]);
                 st.wins = series::from_screen(ctx, [a, b], need);
                 // Em série de um mapa não há vitória anterior.
                 if st.wins.is_none() && need > 1 {
@@ -289,9 +345,34 @@ impl Client {
             log_line(&format!("serie: times {teams:?} vitorias {:?}", st.wins));
         }
         if let Some(found) = st.search.as_mut().and_then(|s| s.step(ctx)) {
-            (st.wins, st.search) = (found, None);
+            st.search = None;
+            if let Some((wins, maps)) = found {
+                st.wins = Some(wins);
+                if st.maps.is_empty() {
+                    st.maps = maps;
+                }
+            }
         }
-        board::hold_sets(ctx, st.wins);
+        if st.rosters.is_none() {
+            st.rosters = stage::Rosters::new(ctx);
+        }
+        if st.rosters.as_mut().is_some_and(|r| r.step(ctx)) && st.names.iter().flatten().any(|n| stage::cut(n).is_some()) {
+            // Reescreve os nomes, agora inteiros.
+            st.names = Default::default();
+            st.refreshed = None;
+        }
+        if let Some(rosters) = st.rosters.as_ref().filter(|r| stage && r.ready() && st.seated < stage::SEATS) {
+            if st.names.iter().all(|side| !side.is_empty() && side.iter().all(|n| !n.is_empty())) {
+                stage::seat(ctx, &st.names, rosters, st.seated);
+                st.seated += 1;
+            }
+        }
+        if let Some(pair) = st.pair {
+            st.stats.step(ctx, pair);
+        }
+        // Times conhecidos e nada achado: ninguém venceu ainda.
+        let wins = st.wins.or((st.pair.is_some() && st.search.is_none()).then_some([0, 0]));
+        board::hold_sets(ctx, wins, &mut st.sets);
         let covered = OVERLAYS.iter().any(|n| ctx.ui_visible(n) == Some(true));
         let shown = (!covered && ctx.ui_visible(COACH) != Some(true)).then_some(stage);
         if st.buttons != Some(shown) {
@@ -329,19 +410,33 @@ impl Client {
                 }
             }
         }
+        (0..2).for_each(|s| self.animate_cards(ctx, st, s, t));
         for (s, slots) in st.slots.iter().enumerate() {
             for (i, (slot, champ)) in slots.iter().zip(&st.champs[s]).take(5).enumerate() {
-                board::hold_guess(ctx, s, i, slot, champ.as_ref().is_some_and(|c| self.art_of(c).is_some()), st.swap);
+                board::hold_guess(ctx, s, i, slot, champ.as_ref().is_some_and(|c| self.art_of(c).is_some()), st.swap, st.widths[s][i], st.reveal[s].as_ref().is_some_and(|r| r.numbers && r.card == i));
             }
         }
-        for slots in &st.slots {
-            board::hold_slots(ctx, slots);
+        for s in 0..2 {
+            board::hold_slots(ctx, &st.slots[s], &st.widths[s], st.reveal[s].is_some());
         }
         board::hold_hints(ctx);
         board::hold_patch(ctx);
-        board::hold_buttons(ctx, st.swap);
+        board::hold_buttons(ctx, st.swap, st.series);
         animate(ctx, st, t, stage, covered);
         st.last = t;
+    }
+}
+
+/// Fim do draft: a escalação final vai para o "Series Ban" do próximo mapa.
+fn remember_map(st: &mut State) {
+    // Quem o jogo escondeu até o fim entra pelo palpite.
+    let side = |s: usize| (st.teams[s].clone(), std::array::from_fn(|i| {
+        st.champs[s].get(i).cloned().flatten().or_else(|| st.order[s].get(i).cloned().flatten())
+    }));
+    let map: [(String, series::Lineup); 2] = [side(0), side(1)];
+    // Um draft abandonado no meio não conta. Um ou outro campeão pode ter ficado sem identificar.
+    if st.swap && map.iter().flat_map(|m| &m.1).flatten().count() >= 8 {
+        series::remember(map);
     }
 }
 
@@ -507,8 +602,11 @@ fn start_swap(ctx: &mut StableClient<'_>, st: &mut State, t: f32) {
         while !st.splash[s].is_empty() {
             finish_splash(ctx, st, s, t);
         }
+        // Sem animação: a tela de troca já cobriu tudo. Em 0, `animate_cards` escreve as larguras de novo.
+        (st.open[s], st.widths[s]) = ([0.0; 5], [0.0; 5]);
     }
     board::move_tools(ctx);
+    board::hide_series(ctx);
     st.order = st.champs.clone();
     log_line(&format!("troca: tamanhos={:?}", st.sizes));
 }
@@ -539,7 +637,7 @@ impl Client {
             let names: Vec<String> = st.slots[s].iter().take(5).map(|n| ctx.ui_text(&format!("{n}.wait.name")).unwrap_or_default().trim().to_string()).collect();
             if names != st.names[s] {
                 let tag = board::team_tag(&names);
-                st.full[s] = stage::full_names(ctx, s, &names);
+                st.full[s] = stage::full_names(&names, s, st.rosters.as_ref());
                 for (i, name) in st.full[s].iter().enumerate() {
                     let short = tag.and_then(|t| name.strip_prefix(t)).map_or(name.as_str(), str::trim);
                     board::set_name(ctx, s, i, short);
@@ -549,11 +647,16 @@ impl Client {
                 st.names[s] = names;
             }
         }
-        if stage && !st.filled {
-            st.filled = stage::fill(ctx, &st.names);
-        }
         if st.swap && st.swap_rows == 0 {
             st.swap_rows = board::shrink_swap(ctx);
+        }
+        // O modo de draft não está na API: o Fearless marca na grade quem já saiu.
+        if !st.series && !st.maps.is_empty() {
+            let out = |c: &String| ["fearless_x", "fearless_icon"].iter().any(|n| ctx.ui_visible(&format!("{GRID}.{c}.{n}")) == Some(true));
+            if st.maps.iter().flatten().flatten().flatten().any(out) {
+                st.series = true;
+                board::set_series(ctx, &st.maps, &|c| self.art_of(c).map(String::from));
+            }
         }
         // Dois registros: logo depois de montar e com o layout já calculado.
         if st.dumps < 2 {
@@ -573,6 +676,9 @@ impl Client {
                     if let Some(k) = st.splash[s].iter().position(|p| p.show.card == Some(i)) {
                         let splash = st.splash[s].remove(k);
                         board::show_splash(ctx, &splash.show, false);
+                    }
+                    if st.reveal[s].as_ref().is_some_and(|r| r.card == i) {
+                        self.stop_reveal(ctx, st, s);
                     }
                     board::set_pick(ctx, s, i, done, "");
                     board::set_art(ctx, s, i, &st.slots[s][i], None);
@@ -599,9 +705,27 @@ impl Client {
                 let name = champ_name(ctx, &champ);
                 board::set_pick(ctx, s, i, true, &name);
                 let art = self.art_of(&champ);
-                if let Some(art) = art {
+                // Dos mapas anteriores, a grade diz se é Fearless (`series`). No primeiro só dá para supor o modo do save; série de um
+                // mapa não tem Fearless.
+                let fearless = st.series || st.maps.is_empty() && st.stats.plays_fearless() && board::need_wins(ctx) > 1;
+                let line = st.stats.line(&champ, fearless);
+                if theme::current().in_card() {
+                    let old = st.reveal[s].take_if(|r| r.numbers && theme::current().vertical && t - r.start > board::NUMBERS);
+                    self.stop_reveal(ctx, st, s);
+                    st.leaving[s] = old.map(|r| (r.card, t));
+                    if art.is_some() {
+                        board::set_art(ctx, s, i, &st.slots[s][i], art);
+                    }
+                    if let Some(line) = &line {
+                        board::set_numbers(ctx, s, i, &name, line);
+                    }
+                    st.locks.push((s, i, t + board::LAND));
+                    st.reveal[s] = Some(Reveal { card: i, champ: champ.clone(), start: t, numbers: line.is_some() });
+                    // A arte nova nasce com a largura normal.
+                    st.widths[s] = [0.0; 5];
+                } else if let Some(art) = art {
                     board::show_native(ctx, &st.slots[s][i], false);
-                    st.splash[s].push(Splash { show: board::Show { side: s, card: Some(i), art: art.to_string() }, champ: name, start: t, open: false, placed: false });
+                    st.splash[s].push(Splash { show: board::Show { side: s, card: Some(i), art: art.to_string(), line }, champ: name, start: t, open: false, placed: false });
                 } else {
                     // Sem arte: o cartão brilha quando a cartinha do jogo sai da tela.
                     st.locks.push((s, i, t + board::LAND));
@@ -625,8 +749,52 @@ impl Client {
         if let Some(x) = st.ban_turn {
             board::set_ban_art(ctx, x, art);
         }
-        let show = board::Show { side: s, card: None, art: art.to_string() };
+        let show = board::Show { side: s, card: None, art: art.to_string(), line: None };
         st.splash[s].push(Splash { show, champ: champ_name(ctx, champ), start: t, open: false, placed: true });
+    }
+
+    /// A escolha que o lado mostrava no cartão termina.
+    fn stop_reveal(&self, ctx: &mut StableClient<'_>, st: &mut State, s: usize) {
+        if let Some(old) = st.reveal[s].take() {
+            board::end_reveal(ctx, s, old.card, self.art_of(&old.champ));
+        }
+        if let Some((i, _)) = st.leaving[s].take() {
+            board::end_reveal(ctx, s, i, None);
+        }
+    }
+
+    /// Abre e fecha os cartões: o da escolha que se mostra, ou, na LPL, o da vez.
+    fn animate_cards(&self, ctx: &mut StableClient<'_>, st: &mut State, s: usize, t: f32) {
+        if let Some((i, since)) = st.leaving[s] {
+            if board::fade_numbers(ctx, s, i, t - since) {
+                board::end_reveal(ctx, s, i, None);
+                st.leaving[s] = None;
+            }
+        }
+        let mut wide = None;
+        if let Some(r) = &st.reveal[s] {
+            let since = t - r.start;
+            if since >= board::reveal_end(r.numbers) {
+                self.stop_reveal(ctx, st, s);
+            } else {
+                board::animate_reveal(ctx, s, r.card, self.art_of(&r.champ), since, r.numbers);
+                wide = (since >= board::REVEAL).then_some(r.card);
+            }
+        } else if theme::current().id == "lpl" && st.active == Some(s) && st.intro_done {
+            // Com dois escolhendo ao mesmo tempo, nenhum abre.
+            let mut on = (0..5).filter(|&i| st.turn[s].get(i) == Some(&true));
+            wide = on.next().filter(|_| on.next().is_none());
+        }
+        let step = (t - st.last).max(0.0) / board::GROW_TIME;
+        for (i, open) in st.open[s].iter_mut().enumerate() {
+            *open = if wide == Some(i) { (*open + step).min(1.0) } else { (*open - step).max(0.0) };
+        }
+        let widths = board::widths(&st.open[s]);
+        if widths != st.widths[s] {
+            let arts = std::array::from_fn(|i| st.champs[s].get(i).and_then(|c| self.art_of(c.as_ref()?)));
+            board::place_cards(ctx, s, &widths, &arts);
+            st.widths[s] = widths;
+        }
     }
 
     fn art_of(&self, champ: &str) -> Option<&str> {

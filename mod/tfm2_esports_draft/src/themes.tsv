@@ -6,5 +6,5 @@ lec	LEC	barlow	barlow_condensed	0	25	side	#1fd6bd	#ff7a2e	#1e7f80	#15606a	#b9551
 lcs	LCS	barlow	barlow_condensed	0	25	side	#3d95d8	#cdb083	#030405	#08090b	#030405	#08090b	0	#0a0b0d	#000000	#3d95d8b0	#cdb083b0	side	#1c5f96	#b39a6e	0
 lcp	LCP	barlow	bebas_neue	1	25	side	#74a8e4	#f4602e	#17181a	#08090a	#17181a	#08090a	0	#1a1a1b	#0a0a0b	#74a8e490	#f4602e90	side	#4c82bf	#d9501f	0
 cblol	CBLOL	barlow_condensed	bebas_neue	0	32	side	#d4d6da	#ff6a14	#020202	#0a0a0a	#020202	#0a0a0a	0	#0c0c0c	#000000	#ffffffb0	#ff6a14b0	side	#7c7e82	#d9560c	0
-msi	MSI	barlow	barlow_condensed	1	25	side	#2f93f5	#e8323a	#1a1b1d	#0a0a0b	#1d1416	#0c0809	0	#2b2d31	#150d0f	#2f93f550	#e8323a50	side	#0b66be	#b8161d	1
+msi	MSI	barlow	barlow_condensed	1	25	side	#2f93f5	#e8323a	#1a1b1d	#0a0a0b	#1d1416	#0c0809	0	#1f211f	#131313	#2f93f550	#e8323a50	side	#0b66be	#b8161d	1
 worlds	WORLDS	barlow	bebas_neue	1	25	side	#2e97f2	#e0353b	#0a0d1a	#0b1230	#0d0a14	#1c0a14	0	#07080c	#000000	#2e97f260	#e0353b60	side	#0b6fc6	#bb1a21	0

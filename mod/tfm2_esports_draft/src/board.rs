@@ -6,8 +6,11 @@
 use mod_api_stable::StableClient;
 
 use crate::focus::Focus;
+use crate::players::rects;
 use crate::theme::{self, font, mix};
-use crate::{art, lang, log_line, set, stage, MOD_ID, SIDES};
+use crate::series::Lineup;
+use crate::stats::Line;
+use crate::{art, lang, log_line, logos, set, stage, MOD_ID, SIDES};
 
 /// Topo dos cartões: como nas transmissões, e 20 px abaixo do fim do palco.
 const TOP: f32 = 830.0;
@@ -33,6 +36,24 @@ const CLOSE: f32 = 0.35;
 pub const LAND: f32 = 0.5;
 /// Brilho do cartão que acabou de receber um campeão.
 pub const LOCK: f32 = 0.5;
+// A escolha dentro do cartão, em segundos desde que ela aparece (medido nos vídeos das ligas).
+/// O cartão começa a abrir quando a cartinha do jogo sai da tela, e leva `GROW_TIME`.
+pub const REVEAL: f32 = 0.5;
+pub const GROW_TIME: f32 = 0.6;
+/// Os números entram deslizando enquanto o cartão termina de abrir, uma linha depois da outra.
+pub const NUMBERS: f32 = 0.85;
+const FADE: f32 = 0.35;
+const STAGGER: f32 = 0.05;
+const SLIDE: f32 = 30.0;
+/// Quando os números terminam de sair: com e sem histórico no save.
+const REVEAL_END: [f32; 2] = [2.2, 4.8];
+/// Na LCK, a arte aparece aos poucos, e depois um cartão branco com as vitórias.
+const LCK_ART: f32 = 1.0;
+const LCK_WHITE: f32 = 1.7;
+const LCK_END: f32 = 6.7;
+const WIPE: f32 = 0.4;
+/// Na LPL, a arte fica mais tempo sobre o lado inteiro; com números, em qualquer visual, o bastante para lê-los.
+const HOLD_LONG: f32 = 1.9;
 /// Quanto sobe o cartão selecionado na troca.
 const LIFT: f32 = 12.0;
 /// Onde fica o tempo do turno, que o jogo encolhe.
@@ -115,13 +136,35 @@ fn accent(s: usize) -> &'static str {
     if theme::current().id == "broadcast" { GOLD } else { color(s) }
 }
 
-/// Canto do símbolo da rota no cartão.
-fn icon_at(s: usize) -> (f32, f32) {
+/// Símbolo da rota no cartão: a que borda ele se prende (0 = esquerda, 1 = direita), a distância dela e o topo. Preso, ele
+/// acompanha o cartão que muda de largura.
+fn icon_at(s: usize) -> (f32, f32, f32) {
     let th = theme::current();
     match (th.vertical, th.low_icon) {
-        (true, _) => ([42.0, 78.0][s], 198.0),
-        (_, true) => (60.0, 130.0),
-        _ => (60.0, 88.0),
+        (true, _) => (s as f32, [42.0, -42.0][s], 198.0),
+        (_, true) => (0.5, 0.0, 130.0),
+        _ => (0.5, 0.0, 88.0),
+    }
+}
+
+/// Largura dos cinco cartões, com cada um aberto em `open` (0 a 1): o que um ganha, os outros quatro perdem.
+pub fn widths(open: &[f32; 5]) -> [f32; 5] {
+    let (grow, open) = (theme::current().grow(), open.map(smooth));
+    let total: f32 = open.iter().sum();
+    // Sem arredondar, aqui e nas outras animações: perto do fim, a passos de 1 px, o movimento parecia travado.
+    open.map(|o| CARD_W + grow * o - grow / 4.0 * (total - o))
+}
+
+/// Aplica as larguras aos cartões, com a arte de cada um.
+pub fn place_cards(ctx: &mut StableClient<'_>, s: usize, widths: &[f32; 5], arts: &[Option<&str>; 5]) {
+    let mut x = card_x(s, 0);
+    for (i, w) in widths.iter().enumerate() {
+        let card = card(s, i);
+        ctx.ui_set_properties(&card, &format!("x: {x}px; width: {w}px;"));
+        if let Some(art) = arts[i] {
+            ctx.ui_set_properties(&format!("{card}.art.p_{}", art_key(art)), &format!("width: {w}px; {}", crop(*w, art_rect(*w, art::face(art)))));
+        }
+        x += w;
     }
 }
 
@@ -155,7 +198,11 @@ fn card_source(s: usize, i: usize) -> String {
         format!(r##"#{id}:image {{ {full} source: "asset/{MOD_ID}/ui/{file}"; rect: {{ x: {:.6}; y: 0.000000; w: 0.200000; h: 1.000000; }} color: {color}; ignore_event: true; }} "##, i as f32 / 5.0)
     };
     // Os cartões perto do centro chegam à cor do placar.
-    let mut wash = if th.id == "lec" { across("fog", "fog", "#ffffff28") } else { String::new() };
+    let mut wash = String::new();
+    if th.id == "lec" {
+        let [light, dark] = theme::flow(color);
+        wash = across("smoke", &format!("smoke_{side}"), &format!("{dark}80")) + &across("fog", &format!("fog_{side}"), &format!("{light}66"));
+    }
     if th.fade > 0.0 {
         wash += &across("fade", &format!("fade_{side}"), &format!("{}{}", th.panel[1], hex(th.fade)));
     }
@@ -176,20 +223,21 @@ fn card_source(s: usize, i: usize) -> String {
         // O nome do campeão fica deitado: o jogo só o entrega como uma chave, que a própria label traduz.
         // Nos vermelhos, na mesma margem do "Details" do Lane Rules, que fica embaixo.
         let at = ["x: 44px; align_x: Left;", "x: 10px; align_x: Left;"][s];
+        let hold = ["", "anchor_x: 1; pivot_x: 1;"][s];
         let letters: String = (0..LETTERS)
             .map(|n| format!(r##"#l{n}:label {{ @"asset/base/style/main#bold_label"; {} width: 44px; height: 30px; size: 20; color: #ffffffff; align_x: Left; align_y: Center; text: ""; ignore_event: true; }} "##, font(&format!("{}_vertical", th.font))))
             .collect();
         (
             format!(r##"#champ:label {{ @"asset/base/style/main#label"; {} {at} y: 190px; width: 112px; height: 22px; color: #ffffffc0; align_y: Center; text: ""; ignore_event: true; }}
   #name:label {{ @"asset/base/style/main#bold_label"; {} x: 4px; y: 160px; width: 152px; height: 30px; size: 18; color: #ffffffff; align_x: Center; align_y: Center; text: ""; ignore_event: true; }}
-  #letters:empty {{ x: {}px; {full} ignore_event: true; {letters} }}"##, th.small(14), font(th.font), [6, 153 - th.size * 115 / 100][s]),
+  #letters:empty {{ {hold} x: {}px; width: {CARD_W}px; height: 100%; ignore_event: true; {letters} }}"##, th.small(14), font(th.font), [6, 153 - th.size * 115 / 100][s]),
             String::new(),
         )
     } else {
         (
-            format!(r##"#champ:label {{ @"asset/base/style/main#label"; {} x: 4px; y: 160px; width: 152px; height: 22px; color: #ffffffc0; align_x: Center; align_y: Center; text: ""; ignore_event: true; }}
-  #name:label {{ @"asset/base/style/main#bold_label"; {} x: 4px; y: 180px; width: 152px; height: 30px; size: {}; color: #ffffffff; align_x: Center; align_y: Center; text: ""; ignore_event: true; }}"##, th.small(14), font(th.font), th.size),
-            format!("#rule:color {{ x: 64px; y: 212px; width: 32px; height: 2px; color: {color}ff; ignore_event: true; }}"),
+            format!(r##"#champ:label {{ @"asset/base/style/main#label"; {} anchor_x: 0.5; pivot_x: 0.5; y: 160px; width: 152px; height: 22px; color: #ffffffc0; align_x: Center; align_y: Center; text: ""; ignore_event: true; }}
+  #name:label {{ @"asset/base/style/main#bold_label"; {} anchor_x: 0.5; pivot_x: 0.5; y: 180px; width: 152px; height: 30px; size: {}; color: #ffffffff; align_x: Center; align_y: Center; text: ""; ignore_event: true; }}"##, th.small(14), font(th.font), th.size),
+            format!("#rule:color {{ anchor_x: 0.5; pivot_x: 0.5; y: 212px; width: 32px; height: 2px; color: {color}ff; ignore_event: true; }}"),
         )
     };
     format!(
@@ -201,8 +249,8 @@ fn card_source(s: usize, i: usize) -> String {
   {stripes}
   {fill}
   #glow:color {{ {full} color: {color}00; ignore_event: true; }}
-  #ring:color {{ x: {ix}px; y: {iy}px; width: 40px; height: 40px; color: #ffffff00; stroke: 2; back_color: #00000000; rounding: Uniform {{ rounding: 8; }} ignore_event: true; }}
-  #pos:image {{ x: {ix}px; y: {iy}px; width: 40px; height: 40px; source: "asset/base/ui/icons/{lane}"; color: #ffffff70; ignore_event: true; }}
+  #ring:color {{ anchor_x: {ia}; pivot_x: {ia}; x: {ix}px; y: {iy}px; width: 40px; height: 40px; color: #ffffff00; stroke: 2; back_color: #00000000; rounding: Uniform {{ rounding: 8; }} ignore_event: true; }}
+  #pos:image {{ anchor_x: {ia}; pivot_x: {ia}; x: {ix}px; y: {iy}px; width: 40px; height: 40px; source: "asset/base/ui/icons/{lane}"; color: #ffffff70; ignore_event: true; }}
   #art:empty {{ {full} ignore_event: true; }}
   #picked:empty {{
     {full} visible: false; ignore_event: true;
@@ -226,10 +274,17 @@ fn card_source(s: usize, i: usize) -> String {
   }}
 }} "##,
         x = card_x(s, i),
-        ix = icon_at(s).0,
-        iy = icon_at(s).1,
+        ia = icon_at(s).0,
+        ix = icon_at(s).1,
+        iy = icon_at(s).2,
+        // O cartão branco da LCK cobre os nomes; nas outras, a sombra dos números fica atrás deles.
+        names = if th.vertical { numbers_source(s) + &names } else { names + &numbers_source(s) },
         back = gradient("back", full, &format!("{top}ff"), &format!("{bottom}ff")),
-        fill = gradient("fill", &format!("{full} visible: false;"), &format!("{color}10"), &format!("{color}c0")),
+        fill = if th.vertical {
+            format!(r##"#fill:image {{ {full} source: "asset/{MOD_ID}/ui/vignette"; color: {color}00; visible: false; ignore_event: true; }}"##)
+        } else {
+            gradient("fill", &format!("{full} visible: false;"), &format!("{color}10"), &format!("{color}c0"))
+        },
         // Com o nome em pé, escurece também o lado dele: sobre uma arte clara, sumia.
         shade = if th.vertical {
             format!(r##"#shade:image {{ {full} source: "asset/{MOD_ID}/ui/shade_{side}"; color: #ffffffff; ignore_event: true; }}"##)
@@ -240,11 +295,187 @@ fn card_source(s: usize, i: usize) -> String {
         name_font = lang::small(14),
         swap = lang::say("SWAP"),
         // Divisória do lado de dentro, como nas transmissões: inteira nas de nome em pé.
-        edge = format!("x: {}px; {}", if s == 0 { 159 } else { 0 }, if th.vertical { "y: 0px; height: 250px;" } else { "y: 10px; height: 230px;" }),
+        edge = format!("{} {}", if s == 0 { "anchor_x: 1; pivot_x: 1;" } else { "x: 0px;" }, if th.vertical { "y: 0px; height: 250px;" } else { "y: 10px; height: 230px;" }),
         sep = th.sep[s],
         turn_frame = frame("turn"),
         lock_frame = frame("lock"),
     )
+}
+
+/// Os números da escolha: do lado oposto ao nome em pé ou, na LCK, um cartão branco por cima de tudo.
+fn numbers_source(s: usize) -> String {
+    let th = theme::current();
+    let label = |id: &str, font: &str, size: u32, y: u32, h: u32, place: &str, color: &str| {
+        format!(r##"#{id}:label {{ @"asset/base/style/main#bold_label"; {font} size: {size}; {place} y: {y}px; height: {h}px; color: {color}; align_y: Center; text: ""; ignore_event: true; }} "##)
+    };
+    if th.id == "lck" {
+        let middle = "anchor_x: 0.5; pivot_x: 0.5; width: 152px; align_x: Center;";
+        return format!(
+            "#white:color {{ width: 0px; height: 100%; color: #ffffffff; visible: false; ignore_event: true; }} #numbers:empty {{ width: 100%; height: 100%; visible: false; ignore_event: true; {}{}{} }}",
+            label("champ", &font(th.font), th.px(17, 16), 14, 30, middle, "#14161fff"),
+            label("win_label", &font(th.font), th.px(15, 16), 160, 24, middle, "#14161fff"),
+            label("win", &font(th.title), th.px(30, 24), 186, 44, middle, "#14161fff"),
+        );
+    }
+    if !th.vertical {
+        return String::new();
+    }
+    // Presos à borda de dentro; a sombra do outro lado serve para eles.
+    let place = ["anchor_x: 1; pivot_x: 1; x: -12px; width: 200px; align_x: Right;", "x: 12px; width: 200px; align_x: Left;"][s];
+    let title = font(th.font);
+    let mut rows = String::new();
+    for (id, size, pixel, y, h) in [("main", 34, 24, 26, 42), ("main_label", 21, 16, 64, 28), ("second", 18, 16, 98, 24), ("second_label", 16, 16, 120, 22), ("record", 18, 16, 150, 24)] {
+        rows += &label(id, &title, th.px(size, pixel), y, h, place, "#ffffff00");
+    }
+    format!(
+        r##"#numbers:empty {{ width: 100%; height: 100%; visible: false; ignore_event: true; #back:image {{ width: 100%; height: 100%; source: "asset/{MOD_ID}/ui/shade_{}"; color: #ffffff00; ignore_event: true; }} {rows} }}"##,
+        SIDES[1 - s],
+    )
+}
+
+/// Rótulo como em cada transmissão: maiúsculo onde os nomes também são.
+fn caption(text: &str) -> String {
+    if theme::current().upper { text.to_uppercase() } else { text.to_string() }
+}
+
+/// Escreve os números no cartão. `champ` = chave ou nome, que a label traduz.
+pub fn set_numbers(ctx: &mut StableClient<'_>, s: usize, i: usize, champ: &str, line: &Line) {
+    let root = format!("{}.numbers", card(s, i));
+    let [main, second] = [line.main.1, line.second.1].map(caption);
+    let rows: Vec<(&str, &str)> = if theme::current().id == "lck" {
+        vec![("champ", champ), ("win_label", "WIN%"), ("win", &line.win)]
+    } else {
+        vec![("main", &line.main.0), ("main_label", &main), ("second", &line.second.0), ("second_label", &second), ("record", &line.record)]
+    };
+    for (node, text) in rows {
+        ctx.ui_set_text(&format!("{root}.{node}"), text);
+    }
+}
+
+/// Quando a escolha termina de se mostrar no cartão. `numbers` = há histórico.
+pub fn reveal_end(numbers: bool) -> f32 {
+    if theme::current().id == "lck" { if numbers { LCK_END + WIPE } else { LCK_ART + REVEAL } } else { REVEAL_END[usize::from(numbers)] }
+}
+
+/// Um quadro dos números, `t` segundos depois da escolha.
+pub fn animate_reveal(ctx: &mut StableClient<'_>, s: usize, i: usize, art: Option<&str>, t: f32, numbers: bool) {
+    let card = card(s, i);
+    let root = format!("{card}.numbers");
+    if theme::current().id == "lck" {
+        if let Some(art) = art {
+            ctx.ui_set_properties(&format!("{card}.art.p_{}", art_key(art)), &format!("color: #ffffff{};", hex(smooth((t - REVEAL + 0.2) / LCK_ART))));
+        }
+        if numbers {
+            // Aparece de uma vez, aos poucos, e sai recolhendo para a esquerda.
+            let w = CARD_W * (1.0 - smooth((t - LCK_END) / WIPE));
+            ctx.ui_set_properties(&format!("{card}.white"), &format!("width: {w}px; color: #ffffff{};", hex((t - LCK_WHITE) / FADE)));
+            ctx.ui_set_visible(&format!("{card}.white"), t >= LCK_WHITE && w > 0.0);
+            ctx.ui_set_visible(&root, (LCK_WHITE + FADE..LCK_END).contains(&t));
+        }
+        return;
+    }
+    if !numbers {
+        return;
+    }
+    ctx.ui_set_visible(&root, t > NUMBERS);
+    let out = 1.0 - smooth((t - reveal_end(true) + FADE) / FADE);
+    paint_numbers(ctx, s, i, |row| (ease((t - NUMBERS - STAGGER * row as f32) / FADE), out));
+}
+
+/// `at` = quanto cada linha já chegou ao lugar e a opacidade dela, de 0 a 1.
+fn paint_numbers(ctx: &mut StableClient<'_>, s: usize, i: usize, at: impl Fn(usize) -> (f32, f32)) {
+    let root = format!("{}.numbers", card(s, i));
+    let (k, a) = at(0);
+    paint(ctx, &format!("{root}.back"), "#ffffff", k * a);
+    for (row, node) in ["main", "main_label", "second", "second_label", "record"].iter().enumerate() {
+        let (k, a) = at(row);
+        let x = [-1.0, 1.0][s] * (12.0 + SLIDE * (1.0 - k));
+        ctx.ui_set_properties(&format!("{root}.{node}"), &format!("x: {x}px; color: #ffffff{};", hex(k * a)));
+    }
+}
+
+/// O mesmo lado escolheu de novo antes do fim: os números apagam, em vez de sumir. true = acabou.
+pub fn fade_numbers(ctx: &mut StableClient<'_>, s: usize, i: usize, t: f32) -> bool {
+    let a = 1.0 - t / 0.2;
+    paint_numbers(ctx, s, i, |_| (1.0, a));
+    a <= 0.0
+}
+
+/// Fim, ou escolha desfeita: o cartão volta ao normal.
+pub fn end_reveal(ctx: &mut StableClient<'_>, s: usize, i: usize, art: Option<&str>) {
+    let card = card(s, i);
+    ctx.ui_set_visible(&format!("{card}.numbers"), false);
+    if theme::current().id == "lck" {
+        ctx.ui_set_visible(&format!("{card}.white"), false);
+        if let Some(art) = art {
+            ctx.ui_set_properties(&format!("{card}.art.p_{}", art_key(art)), "color: #ffffffff;");
+        }
+    }
+}
+
+/// Faixa "Series Ban": entre os bans dos dois times, da altura deles. Cada rota tem uma coluna por mapa anterior, com o
+/// time da esquerda em cima.
+const SERIES: &str = "dr_series";
+const SERIES_CELL: (f32, f32) = (30.0, 23.0);
+/// Tão pequeno, só o rosto dá para reconhecer.
+const CLOSE_UP: f32 = 330.0 / 696.0;
+/// No máximo quatro: o quinto mapa é o último de uma série de cinco.
+const SERIES_MAPS: usize = 4;
+
+/// Largura de uma rota (símbolo e colunas) e da faixa inteira.
+fn series_size(maps: usize) -> (f32, f32) {
+    let lane = 24.0 + maps as f32 * (SERIES_CELL.0 + 1.0);
+    (lane, lane * 5.0 + 18.0 * 4.0 + 28.0)
+}
+
+fn series_source(maps: &[[Lineup; 2]], art_of: &dyn Fn(&str) -> Option<String>) -> String {
+    let th = theme::current();
+    let (lane, width) = series_size(maps.len());
+    let (w, h) = SERIES_CELL;
+    let mut inside = String::new();
+    for (i, name) in LANES.iter().enumerate() {
+        let left = 14.0 + i as f32 * (lane + 18.0);
+        inside += &format!(r##"#lane{i}:image {{ x: {left}px; y: 29px; width: 20px; height: 20px; source: "asset/base/ui/icons/{name}"; color: #ffffffd0; ignore_event: true; }} "##);
+        for (m, map) in maps.iter().enumerate() {
+            for (s, team) in map.iter().enumerate() {
+                let Some(champ) = &team[i] else { continue };
+                let place = format!("x: {}px; y: {}px; width: {w}px; height: {h}px;", left + 24.0 + m as f32 * (w + 1.0), 16.0 + s as f32 * (h + 1.0));
+                inside += &match art_of(champ) {
+                    Some(art) => {
+                        let (x, y, fw, fh) = face_rect(art::face(&art), CLOSE_UP);
+                        // Mais baixo que largo: corta em cima e embaixo do quadrado do rosto.
+                        let cut = fh * (1.0 - h / w);
+                        format!(r##"#c{i}_{m}_{s}:image {{ {place} source: "{art}"; rect: {{ x: {x:.6}; y: {:.6}; w: {fw:.6}; h: {:.6}; }} color: #ffffffff; ignore_event: true; }} "##, y + cut / 2.0, fh - cut)
+                    }
+                    // O desenho do jogo entra depois: ver `set_series`.
+                    None => format!(r##"#c{i}_{m}_{s}:empty {{ {place} ignore_event: true; #icon:image {{ width: {w}px; height: {h}px; anchor_x: 0.5; pivot_x: 0.5; anchor_y: 0.5; pivot_y: 0.5; source: "asset/base/ui/icons/ban"; color: #ffffffff; ignore_event: true; }} }} "##),
+                };
+            }
+        }
+    }
+    format!(
+        r##"{SERIES}:color {{ x: {}px; y: -69px; width: {width}px; height: 64px; color: #000000e8; ignore_event: true;
+#title:label {{ @"asset/base/style/main#bold_label"; {} width: 100%; height: 16px; color: #ffffffff; align_x: Center; align_y: Center; text: "{}"; ignore_event: true; }}
+{inside} }}"##,
+        ((1920.0 - width) / 2.0).round(),
+        lang::font(if th.title == theme::PIXEL { theme::PIXEL_SMALL } else { th.title }, 15, 12),
+        lang::say("SERIES BAN"),
+    )
+}
+
+pub fn set_series(ctx: &mut StableClient<'_>, maps: &[[Lineup; 2]], art_of: &dyn Fn(&str) -> Option<String>) {
+    let maps = &maps[maps.len().saturating_sub(SERIES_MAPS)..];
+    let ok = ctx.ui_spawn_source(BOARD, &series_source(maps, art_of));
+    let mut drawn = 0;
+    for (m, s, i) in (0..maps.len()).flat_map(|m| (0..2).flat_map(move |s| (0..5).map(move |i| (m, s, i)))) {
+        let Some(champ) = maps[m][s][i].as_ref().filter(|c| art_of(c).is_none()) else { continue };
+        drawn += usize::from(ctx.ui_set_champion_icon(&format!("{BOARD}.{SERIES}.c{i}_{m}_{s}.icon"), champ, SERIES_CELL.0, SERIES_CELL.1, 1.0));
+    }
+    log_line(&format!("series ban: {} mapas ok={ok}, {drawn} com o desenho do jogo", maps.len()));
+    // Os botões ficavam ali: para a coluna da direita, abaixo das habilidades.
+    for (node, _, _) in crate::BUTTONS {
+        set(ctx, &format!("main.{node}"), "x: 1645px; y: 720px;");
+    }
 }
 
 /// Largura do fundo de `n` bans.
@@ -281,6 +512,7 @@ fn board_source() -> String {
             t = ["<<", ">>"][s],
         );
     }
+    src += &(sets_source(0) + &sets_source(1));
     // Entre as logos dos times.
     if let Some(logo) = theme::logo() {
         src += &format!(r##"#logo:image {{ x: 928px; y: 52px; width: 64px; height: 64px; source: "{logo}"; color: #ffffffff; ignore_event: true; }} "##);
@@ -336,9 +568,9 @@ pub fn build(ctx: &mut StableClient<'_>) {
     }
     log_line(&format!("cartoes: {}", ctx.ui_spawn_source("main.bottom", &board_source())));
 
-    // Placar da série no meio (x de 800 a 1120).
+    // Placar da série no meio (x de 800 a 1120). Com os retângulos no topo, o nome da partida vai para baixo das siglas.
     let label = format!("color: {TEXT}; align_x: Center; align_y: Center; {}", th.small(16));
-    set(ctx, "main.bottom.matchup", &format!("y: 8px; width: 310px; height: 30px; {label}"));
+    set(ctx, "main.bottom.matchup", &format!("y: {}px; width: 310px; height: {}px; {label}", if th.digits() { 8 } else { 180 }, if th.digits() { 30 } else { 22 }));
     // A logo da liga ocupa o lugar das espadas, e o "Bo1" desce para o meio das siglas.
     let (vs, need_win) = if theme::logo().is_none() { (70.0, 98.0) } else { (AWAY, NEED_WIN) };
     set(ctx, "main.bottom.vs", &format!("y: {vs}px;"));
@@ -351,7 +583,7 @@ pub fn build(ctx: &mut StableClient<'_>) {
         set(ctx, &format!("{root}.icon_slot.icon"), "width: 80px; height: 80px;");
         // No lugar dele, a sigla: ver `set_tag`.
         set(ctx, &format!("{root}.name"), &format!("y: {AWAY}px;"));
-        set(ctx, &format!("{root}.sets"), "y: 180px;");
+        set(ctx, &format!("{root}.sets"), &format!("y: {}px;", sets_y()));
         set(ctx, &format!("{root}.bans"), &format!("x: {}px; y: -60px;", 4.0 * k));
         // Ferramentas do técnico: ao lado dos bans, senão ficariam em cima dos cartões.
         set(ctx, &format!("main.{side}_coach_dialogue_tools"), &format!("x: {}px; y: {}px;", 300.0 * k, -(CARD_H + 14.0)));
@@ -382,10 +614,32 @@ pub fn build(ctx: &mut StableClient<'_>) {
     }
 }
 
+/// A logo em branco, em retângulos: a API só escurece uma imagem.
+pub fn white_source(white: &[u8]) -> String {
+    let at = |i: usize| ((i / logos::SIDE) as i32, (i % logos::SIDE) as i32);
+    let pixels = white.iter().enumerate().filter(|(_, &a)| a > 0).map(|(i, &a)| (at(i), a as u32)).collect();
+    let mut src = String::from("dr_white:empty { x: 2px; y: 2px; width: 80px; height: 80px; ignore_event: true; ");
+    for (i, (x, y, w, h, a)) in rects(&pixels).into_iter().enumerate() {
+        src += &format!("#p{i}:color {{ x: {x}px; y: {y}px; width: {w}px; height: {h}px; color: #ffffff{a:02x}; ignore_event: true; }} ");
+    }
+    src + "}"
+}
+
+/// No lugar da logo do time no placar. Sem ela (save ainda não lido, logo do próprio jogo), fica a colorida.
+pub fn set_white_logo(ctx: &mut StableClient<'_>, s: usize, logo: Option<&str>) {
+    let slot = format!("main.bottom.{}_side.icon_slot", SIDES[s]);
+    let source = logo.and_then(logos::white).map(|w| white_source(&w));
+    let ok = source.as_ref().is_some_and(|src| ctx.ui_spawn_source(&slot, src));
+    if ok {
+        set(ctx, &format!("{slot}.icon"), &format!("y: {AWAY}px;"));
+    }
+    log_line(&format!("logo branca {}: {logo:?} ok={ok} {} retangulos", SIDES[s], source.map_or(0, |src| src.matches(":color").count())));
+}
+
 /// Entrada: o placar sobe, os cartões vêm em escada do centro para as pontas, com a borda acesa, e os bans
 /// chegam por último. `t` em segundos.
 pub fn intro(ctx: &mut StableClient<'_>, t: f32) {
-    let left = |t: f32, from: f32| (from * (1.0 - ease(t))).round();
+    let left = |t: f32, from: f32| from * (1.0 - ease(t));
     let y = left(t / 0.45, CARD_H + 60.0);
     ctx.ui_set_properties("main.bottom", &format!("y: {y}px;"));
     ctx.ui_set_properties(PANEL, &format!("y: {}px;", TOP + y));
@@ -414,7 +668,8 @@ const BOTTOM: [&str; 5] = ["matchup", "blue_side", "red_side", "vs", "need_win"]
 /// Botões de outros mods que ficavam na faixa de baixo, onde agora estão os cartões: "Advanced Stats"
 /// (Drafter's Toolbox) e "Matchups / Synergy" (Lane Rules). Vão para os lados do nosso botão; na troca, para as
 /// laterais.
-pub fn hold_buttons(ctx: &mut StableClient<'_>, swap: bool) {
+/// `series` = a faixa "Series Ban" está no lugar deles.
+pub fn hold_buttons(ctx: &mut StableClient<'_>, swap: bool, series: bool) {
     for name in ctx.ui_child_names("main.bottom") {
         if BOTTOM.contains(&name.as_str()) || name.starts_with("dr_") || name == "drafters_toolkit_roles" {
             continue;
@@ -424,6 +679,8 @@ pub fn hold_buttons(ctx: &mut StableClient<'_>, swap: bool) {
         let Some(r) = ctx.ui_node_rect(&path).filter(|r| r.2 > 0.0 && r.2 <= 200.0 && r.3 <= 50.0) else { continue };
         let left = name == "drafters_toolkit_adv_button";
         let (x, y) = match (left, swap) {
+            (true, false) if series => (1645.0, 632.0),
+            (false, false) if series => (1645.0, 676.0),
             (true, false) => (480.0, 778.0),
             (true, true) => (4.0, 600.0),
             (false, false) => (1440.0 - r.2, 778.0),
@@ -433,9 +690,14 @@ pub fn hold_buttons(ctx: &mut StableClient<'_>, swap: bool) {
     }
 }
 
-/// Palpite do Toolbox no cartão do adversário: a porcentagem sai de cima do nome e, se já mostramos a nossa
+/// A faixa "Series Ban" ficaria em cima dos botões da troca.
+pub fn hide_series(ctx: &mut StableClient<'_>) {
+    ctx.ui_set_visible(&format!("{BOARD}.{SERIES}"), false);
+}
+
+/// `showing` = o cartão mostra os números da escolha, no lugar da etiqueta. Palpite do Toolbox no cartão do adversário: a porcentagem sai de cima do nome e, se já mostramos a nossa
 /// arte (`art`), o desenho dele sai da frente. A etiqueta já diz o campeão: o nosso nome dá lugar a ela.
-pub fn hold_guess(ctx: &mut StableClient<'_>, s: usize, i: usize, slot: &str, art: bool, swap: bool) {
+pub fn hold_guess(ctx: &mut StableClient<'_>, s: usize, i: usize, slot: &str, art: bool, swap: bool, width: f32, showing: bool) {
     let root = format!("{slot}.{GUESS}");
     // Nas escolhas a etiqueta diz a rota; só na troca ela repete o nome do campeão.
     if swap {
@@ -445,12 +707,13 @@ pub fn hold_guess(ctx: &mut StableClient<'_>, s: usize, i: usize, slot: &str, ar
     if !ctx.ui_exists(&root) {
         return;
     }
-    ctx.ui_set_properties(&format!("{root}.pill"), "x: 6px; width: 148px;");
+    let width = width.min(CARD_W) - 12.0;
+    ctx.ui_set_properties(&format!("{root}.pill"), &format!("x: {}px; width: {width}px;", if showing { AWAY } else { 6.0 }));
     // Com o nome em pé, a etiqueta passaria por cima dele: vai para o topo do cartão.
     if let Some(r) = ctx.ui_node_rect(&root).filter(|_| theme::current().vertical) {
         ctx.ui_set_properties(&format!("{root}.pill"), &format!("anchor_y: 0; pivot_y: 0; y: {}px;", TOP + 6.0 - r.1));
     }
-    ctx.ui_set_properties(&format!("{root}.pill.chance"), "x: 110px;");
+    ctx.ui_set_properties(&format!("{root}.pill.chance"), &format!("x: {}px;", width - 38.0));
     if art {
         // `cover` é a caixa escura que tapa o desenho do jogo: sobre a nossa arte, era um buraco.
         for node in ["face", "cover"] {
@@ -578,7 +841,8 @@ fn clock_text(raw: &str) -> Option<String> {
     (!t.is_empty() && t.len() <= 5 && t.chars().all(|c| c.is_ascii_digit() || c == ':')).then(|| t.to_string())
 }
 
-/// Cronômetro entre as siglas dos times, dourado para não parecer parte delas. Nos visuais com logo, o "Bo1" desce para dar lugar a ele.
+/// Cronômetro entre as siglas dos times, dourado para não parecer parte delas. Nos visuais com logo, o "Bo1" dá lugar a ele: sobe para o meio
+/// dos retângulos do placar ou, na LCK, desce.
 pub fn set_clock(ctx: &mut StableClient<'_>, text: Option<&str>) {
     let (th, path) = (theme::current(), format!("{BOARD}.clock"));
     if let Some(t) = text {
@@ -588,7 +852,7 @@ pub fn set_clock(ctx: &mut StableClient<'_>, text: Option<&str>) {
     }
     ctx.ui_set_visible(&path, text.is_some());
     if theme::logo().is_some() {
-        set(ctx, "main.bottom.need_win", &format!("y: {}px;", if text.is_some() { 180.0 } else { NEED_WIN }));
+        set(ctx, "main.bottom.need_win", &format!("y: {}px;", if text.is_none() { NEED_WIN } else if th.digits() { 180.0 } else { 12.0 }));
     }
 }
 
@@ -615,12 +879,12 @@ pub fn animate_line(ctx: &mut StableClient<'_>, line: &mut Option<(f32, f32)>, l
     let k = 1.0 - (-10.0 * dt.max(0.0)).exp();
     let now = (from.0 + (to.0 - from.0) * k, from.1 + (to.1 - from.1) * k);
     *line = Some(now);
-    ctx.ui_set_properties(&path, &format!("x: {}px; width: {}px; color: {}ff;", now.0.round(), now.1.round(), theme::current().line.unwrap_or(color(s))));
+    ctx.ui_set_properties(&path, &format!("x: {}px; width: {}px; color: {}ff;", now.0, now.1, theme::current().line.unwrap_or(color(s))));
     ctx.ui_set_visible(&path, true);
 }
 
 /// Meio da sigla de cada time, a partir da borda da tela do lado dele.
-const TAG_X: f32 = 868.0;
+const TAG_X: [f32; 2] = [868.0, 1052.0];
 
 /// Vitórias necessárias na série: uma por quadrado.
 pub fn need_wins(ctx: &StableClient<'_>) -> usize {
@@ -628,23 +892,59 @@ pub fn need_wins(ctx: &StableClient<'_>) -> usize {
     ctx.ui_child_names(root).iter().filter(|n| ctx.ui_visible(&format!("{root}.{n}")) == Some(true)).count()
 }
 
-/// Quadrados da série: no meio, embaixo da sigla, e as vitórias (`wins`) na cor do time, da esquerda para a direita. Sem
-/// `wins`, ficam as cores do jogo.
-pub fn hold_sets(ctx: &mut StableClient<'_>, wins: Option<[usize; 2]>) {
+/// No máximo: série de sete.
+const SETS: usize = 4;
+
+/// Topo do placar da série: acima das logos ou, em número, embaixo das siglas.
+fn sets_y() -> f32 {
+    if theme::current().digits() { 178.0 } else { 14.0 }
+}
+
+/// Placar da série, como nas transmissões (medido nos vídeos): um retângulo por vitória necessária, só com o contorno, que
+/// enche da esquerda para a direita nos dois times. Na LCK, um número. O do jogo é escondido.
+fn sets_source(s: usize) -> String {
+    let (th, side, y) = (theme::current(), SIDES[s], sets_y());
+    if th.digits() {
+        return format!(r##"#wins_{side}:label {{ @"asset/base/style/main#bold_label"; {} size: {}; x: {}px; y: {y}px; width: 80px; height: 26px; color: {}ff; align_x: Center; align_y: Center; text: ""; ignore_event: true; }} "##,
+            font(th.title), th.px(26, 24), TAG_X[s] - 40.0, th.score[s]);
+    }
+    (0..SETS).map(|i| format!("#set_{side}_{i}:color {{ y: {y}px; width: 26px; height: 16px; color: #f4f4f4ff; stroke: 2; back_color: #00000000; visible: false; ignore_event: true; }} ")).collect()
+}
+
+/// x de cada retângulo, de `n`, no meio da logo do time.
+fn set_x(s: usize, i: usize, n: usize) -> f32 {
+    TAG_X[s] - (n as f32 * 30.0 - 4.0) / 2.0 + i as f32 * 30.0
+}
+
+/// `shown` = o que já está na tela. Sem `wins` (times não identificados), ficam os quadrados e as cores do jogo.
+pub fn hold_sets(ctx: &mut StableClient<'_>, wins: Option<[usize; 2]>, shown: &mut Option<(usize, [usize; 2])>) {
+    let n = need_wins(ctx).min(SETS);
+    if n == 0 || wins.is_some_and(|w| *shown == Some((n, w))) {
+        return;
+    }
+    let th = theme::current();
     for (s, side) in SIDES.iter().enumerate() {
-        let root = format!("main.bottom.{side}_side.sets");
-        let squares: Vec<String> = ctx.ui_child_names(&root).into_iter().map(|n| format!("{root}.{n}")).filter(|n| ctx.ui_visible(n) == Some(true)).collect();
-        let n = squares.len();
-        if n == 0 {
+        let theirs = format!("main.bottom.{side}_side.sets");
+        let Some(wins) = wins else {
+            let x = TAG_X[0] - (n as f32 * 18.0 - 2.0) / 2.0;
+            ctx.ui_set_properties(&theirs, &format!("x: {}px;", if s == 0 { x } else { -x }));
+            continue;
+        };
+        ctx.ui_set_properties(&theirs, &format!("y: {AWAY}px;"));
+        if th.digits() {
+            ctx.ui_set_text(&format!("{BOARD}.wins_{side}"), &wins[s].to_string());
             continue;
         }
-        let x = TAG_X - (n as f32 * 18.0 - 2.0) / 2.0;
-        ctx.ui_set_properties(&root, &format!("x: {}px;", if s == 0 { x } else { -x }));
-        let Some(wins) = wins else { continue };
-        for (i, square) in squares.iter().enumerate() {
-            let fill = if i < wins[s] { theme::current().team[s] } else { "#4a4c56" };
-            ctx.ui_set_properties(square, &format!("color: {fill}ff;"));
+        for i in 0..SETS {
+            let node = format!("{BOARD}.set_{side}_{i}");
+            let color = if i < wins[s] { format!("color: {c}ff; back_color: {c}ff;", c = th.score[s]) } else { "color: #f4f4f4ff; back_color: #00000000;".into() };
+            ctx.ui_set_properties(&node, &format!("x: {}px; {color}", set_x(s, i, n)));
+            ctx.ui_set_visible(&node, i < n);
         }
+    }
+    if let Some(wins) = wins {
+        log_line(&format!("placar: {wins:?} de {n}"));
+        *shown = Some((n, wins));
     }
 }
 
@@ -708,10 +1008,15 @@ const BADGE_X: f32 = (CARD_W - 60.0) / 2.0;
 const CLEAR: &str = "btn: { color: #00000000; stroke: 1; back_color: #00000000; rounding: Uniform { rounding: 0; } }";
 
 /// O jogo devolve a cada quadro a largura original dos cartões, e eles sairiam da tela. Também repinta o fundo
-/// de quem escolhe e de quem já escolheu, o que cobriria a arte.
-pub fn hold_slots(ctx: &mut StableClient<'_>, slots: &[String]) {
-    for slot in slots {
-        ctx.ui_set_properties(slot, &format!("width: {CARD_W}px; {CLEAR}"));
+/// de quem escolhe e de quem já escolheu, o que cobriria a arte. `widths` = as dos nossos cartões; `showing` = uma escolha
+/// se mostra neste lado, e a maestria sai da frente dos números.
+pub fn hold_slots(ctx: &mut StableClient<'_>, slots: &[String], widths: &[f32; 5], showing: bool) {
+    for (i, slot) in slots.iter().enumerate() {
+        let w = widths.get(i).copied().unwrap_or(CARD_W);
+        ctx.ui_set_properties(slot, &format!("width: {w}px; {CLEAR}"));
+        if w != CARD_W || showing {
+            ctx.ui_set_properties(&format!("{slot}.done.champion"), &format!("x: {}px;", 11.0 + (w - CARD_W) / 2.0));
+        }
         // Com maestria (nos saves, não nas exibições), ele também devolve estes ao lugar do cartão de 300 px.
         let Some(state) = ["wait", "in_turn", "done"].into_iter().find(|n| ctx.ui_visible(&format!("{slot}.{n}")) == Some(true)) else { continue };
         for node in ["position", "name", "proficiency_badge_title"] {
@@ -721,9 +1026,11 @@ pub fn hold_slots(ctx: &mut StableClient<'_>, slots: &[String]) {
         }
         // Os campeões preferidos no topo, ou abaixo da etiqueta do Toolbox quando ela está lá (ver `hold_guess`).
         let pill = theme::current().vertical && ctx.ui_visible(&format!("{slot}.{GUESS}")) == Some(true);
-        ctx.ui_set_properties(&format!("{slot}.{state}.proficiency_top"), &format!("x: 18px; y: {}px;", if pill { 40 } else { 8 }));
+        let hide = showing || w != CARD_W || state == "done" && theme::current().hide_mastery;
+        let (top, badge) = if hide { (AWAY, AWAY) } else { (if pill { 40.0 } else { 8.0 }, 42.0) };
+        ctx.ui_set_properties(&format!("{slot}.{state}.proficiency_top"), &format!("x: 18px; y: {top}px;"));
         if state == "done" {
-            ctx.ui_set_properties(&format!("{slot}.done.proficiency_badge"), &format!("x: {BADGE_X}px; y: 42px;"));
+            ctx.ui_set_properties(&format!("{slot}.done.proficiency_badge"), &format!("x: {BADGE_X}px; y: {badge}px;"));
         }
     }
 }
@@ -784,17 +1091,19 @@ fn crop(w: f32, (x, y, iw, ih): (f32, f32, f32, f32)) -> String {
     format!("rect: {{ x: {:.6}; y: {:.6}; w: {:.6}; h: {:.6}; }}", (-x / iw).max(0.0), (-y / ih).max(0.0), (w / iw).min(1.0), (CARD_H / ih).min(1.0))
 }
 
-/// Quadrado em volta do rosto, em frações da imagem: 330 px em uma de 1140x696.
-fn face_rect(face: Focus) -> (f32, f32, f32, f32) {
-    let side = 330.0 / 696.0 * face.aspect.min(1.0);
+/// Quadrado com o rosto no meio, em frações da imagem. `part` = quanto do lado menor dela aparece: 1 = nada é cortado em cima
+/// nem embaixo de uma arte deitada, seja qual for o pacote.
+fn face_rect(face: Focus, part: f32) -> (f32, f32, f32, f32) {
+    let side = part * face.aspect.min(1.0);
     let (w, h) = (side / face.aspect, side);
-    let top = face.y.map_or(0.05, |y| (y - h / 2.0).clamp(0.0, 1.0 - h));
+    let top = face.y.map_or(0.05, |y| y - h / 2.0).clamp(0.0, 1.0 - h);
     ((face.x - w / 2.0).clamp(0.0, 1.0 - w), top, w, h)
 }
 
-/// O rosto em um quadrado de 54 px, para os bans.
+/// A arte em um quadrado de 54 px, para os bans. Só o rosto cortava chapéus e capuzes, e em outros pacotes errava a altura (jogadores
+/// no Workshop, 2026-12-28).
 fn face_source(id: &str, x: f32, source: &str) -> String {
-    let (left, top, w, h) = face_rect(art::face(source));
+    let (left, top, w, h) = face_rect(art::face(source), 1.0);
     format!(r##"{id}:image {{ x: {x}px; width: 54px; height: 54px; source: "{source}"; rect: {{ x: {left:.6}; y: {top:.6}; w: {w:.6}; h: {h:.6}; }} color: #d0d0d0ff; ignore_event: true; }}"##)
 }
 
@@ -917,17 +1226,28 @@ pub fn set_step(ctx: &mut StableClient<'_>, text: &str) {
 /// O cartão da vez acende de cima para baixo e um anel sai do símbolo; o reflexo corre pela borda do lado.
 /// `turn` diz quem escolhe agora.
 pub fn animate_turn(ctx: &mut StableClient<'_>, t: f32, active: Option<usize>, turn: &[Vec<bool>; 2]) {
-    let pulse = 0.5 + 0.5 * (t * std::f32::consts::TAU / 1.6).sin();
+    let th = theme::current();
+    // Nas transmissões, uma volta a cada 2 s.
+    let pulse = 0.5 + 0.5 * (t * std::f32::consts::TAU / if th.in_card() { 2.05 } else { 1.6 }).sin();
     for s in 0..2 {
         for (i, _) in turn[s].iter().enumerate().filter(|(_, on)| **on) {
             let card = card(s, i);
+            if th.vertical {
+                paint(ctx, &format!("{card}.fill"), color(s), 0.05 + 0.8 * pulse);
+                continue;
+            }
+            if th.id == "lck" {
+                ctx.ui_set_properties(&format!("{card}.fill"), &format!("gradient_top: {c}00; gradient_bottom: {c}{};", hex(0.1 + 0.8 * pulse), c = color(s)));
+                continue;
+            }
             paint(ctx, &format!("{card}.glow"), color(s), 0.05 + 0.2 * pulse);
             paint(ctx, &format!("{card}.turn"), color(s), 0.7 + 0.3 * pulse);
             let k = (t / 1.6).fract();
-            let grow = (30.0 * ease(k)).round();
+            let grow = 30.0 * ease(k);
+            let (at, x, y) = icon_at(s);
             ctx.ui_set_properties(
                 &format!("{card}.ring"),
-                &format!("x: {}px; y: {}px; width: {w}px; height: {w}px; color: #ffffff{};", icon_at(s).0 - grow, icon_at(s).1 - grow, hex(0.7 * (1.0 - k)), w = 40.0 + grow * 2.0),
+                &format!("x: {}px; y: {}px; width: {w}px; height: {w}px; color: #ffffff{};", x + (2.0 * at - 1.0) * grow, y - grow, hex(0.7 * (1.0 - k)), w = 40.0 + grow * 2.0),
             );
         }
     }
@@ -938,8 +1258,8 @@ pub fn animate_turn(ctx: &mut StableClient<'_>, t: f32, active: Option<usize>, t
     // Do placar para a ponta da tela, a cada 2 s.
     let k = smooth((t / 2.0).fract());
     let x = if s == 0 { ROW_W - 140.0 - k * ROW_W } else { 1920.0 - ROW_W + k * ROW_W };
-    ctx.ui_set_properties(&format!("{BOARD}.glint_{}", SIDES[s]), &format!("x: {}px;", x.round()));
-    let push = (6.0 * pulse).round();
+    ctx.ui_set_properties(&format!("{BOARD}.glint_{}", SIDES[s]), &format!("x: {x}px;"));
+    let push = 6.0 * pulse;
     let x = if s == 0 { 806.0 - push } else { 1074.0 + push };
     ctx.ui_set_properties(&format!("{BOARD}.arrow_{}", SIDES[s]), &format!("x: {x}px;"));
 }
@@ -996,7 +1316,7 @@ pub fn set_selected(ctx: &mut StableClient<'_>, s: usize, selected: Option<usize
 /// O selecionado sobe e pulsa em dourado. `t` = segundos desde o clique.
 pub fn animate_selected(ctx: &mut StableClient<'_>, s: usize, i: usize, t: f32) {
     let card = card(s, i);
-    ctx.ui_set_properties(&card, &format!("y: {}px;", -(LIFT * ease(t / 0.15)).round()));
+    ctx.ui_set_properties(&card, &format!("y: {}px;", -LIFT * ease(t / 0.15)));
     let pulse = 0.5 + 0.5 * (t * std::f32::consts::TAU / 0.9).cos();
     paint(ctx, &format!("{card}.sel.glow"), GOLD, 0.08 + 0.17 * pulse);
 }
@@ -1007,7 +1327,7 @@ pub fn animate_lock(ctx: &mut StableClient<'_>, s: usize, i: usize, t: f32) {
     paint(ctx, &format!("{card}.flash"), accent(s), 0.5 * (1.0 - ease(t / 0.3)));
     paint(ctx, &format!("{card}.lock"), accent(s), 1.0 - smooth((t - 0.15) / (LOCK - 0.15)));
     let k = smooth(t / 0.4);
-    ctx.ui_set_properties(&format!("{card}.scan"), &format!("y: {}px; color: #ffffff{};", (k * (CARD_H - 3.0)).round(), hex(0.8 * (1.0 - k))));
+    ctx.ui_set_properties(&format!("{card}.scan"), &format!("y: {}px; color: #ffffff{};", k * (CARD_H - 3.0), hex(0.8 * (1.0 - k))));
 }
 
 /// O que um destaque mostra: a escolha do cartão `card`, ou um ban do lado se for None.
@@ -1016,6 +1336,8 @@ pub struct Show {
     pub side: usize,
     pub card: Option<usize>,
     pub art: String,
+    /// Os números do campeão, no lado livre da arte.
+    pub line: Option<Line>,
 }
 
 impl Show {
@@ -1031,7 +1353,8 @@ impl Show {
 
     /// Segundo em que começa a fechar.
     fn place(&self) -> f32 {
-        OPEN + if self.card.is_some() { HOLD_PICK } else { HOLD_BAN }
+        let long = self.line.is_some() || theme::current().id == "lpl";
+        OPEN + if self.card.is_none() { HOLD_BAN } else if long { HOLD_LONG } else { HOLD_PICK }
     }
 
     /// Duração total.
@@ -1043,12 +1366,12 @@ impl Show {
     fn frame(&self, open: f32) -> (f32, f32) {
         let s = self.side;
         let Some(i) = self.card else {
-            let w = (ROW_W * open).round().max(1.0);
+            let w = (ROW_W * open).max(1.0);
             return (if s == 0 { 0.0 } else { 1920.0 - w }, w);
         };
         // Nas pontas da fileira, abre só para o lado que tem espaço.
         let x = card_x(s, i) + (card_x(s, 0) - card_x(s, i)) * open;
-        (x.round(), (CARD_W + (ROW_W - CARD_W) * open).round())
+        (x, CARD_W + (ROW_W - CARD_W) * open)
     }
 }
 
@@ -1083,6 +1406,13 @@ fn splash_source(show: &Show, champ: &str, player: &str) -> String {
     } else {
         ""
     };
+    let numbers = show.line.as_ref().map_or(String::new(), |line| {
+        let label = |id: &str, y: u32, h: u32, size: u32, pixel: u32, text: &str| {
+            format!(r##"#{id}:label {{ @"asset/base/style/main#bold_label"; {} size: {}; x: {}px; y: {y}px; width: 240px; height: {h}px; color: #ffffff00; align_x: {}; align_y: Center; text: "{text}"; ignore_event: true; }} "##, font(th.title), th.px(size, pixel), [532, 28][s], ["Right", "Left"][s])
+        };
+        label("n0", 60, 48, 42, 24, &line.main.0) + &label("n1", 104, 26, 20, 16, &line.main.1.to_uppercase())
+            + &label("n2", 138, 26, 22, 16, &format!("{} {}", line.second.0, line.second.1.to_uppercase())) + &label("n3", 166, 26, 22, 16, &line.record)
+    });
     let align = ["Left", "Right"][s];
     let quoted = |t: &str| t.replace(['"', '\\'], "");
     let shades: String = (0..SHADES)
@@ -1106,6 +1436,7 @@ fn splash_source(show: &Show, champ: &str, player: &str) -> String {
     #player:label {{ @"asset/base/style/main#bold_label"; {player_font} y: 78px; width: 400px; height: 26px; color: #ffffff00; align_x: {align}; align_y: Center; text: "{player}"; ignore_event: true; }}
     #champ:label {{ @"asset/base/style/main#bold_label"; {champ_font} y: 104px; width: 400px; height: 56px; color: #ffffff00; align_x: {align}; align_y: Center; text: "{champ}"; ignore_event: true; }}
     #rule:color {{ y: 166px; width: 0px; height: 3px; color: {accent}ff; ignore_event: true; }}
+    {numbers}
     {mark}
   }}
   #flash:color {{ width: 100%; height: 100%; color: #ffffff00; ignore_event: true; }}
@@ -1154,7 +1485,7 @@ pub fn animate_splash(ctx: &mut StableClient<'_>, show: &Show, t: f32) {
     if ban {
         // A linha corta a arte da esquerda para a direita e leva a cor embora.
         let k = smooth((t - 0.2) / 0.3);
-        let grey = (w * k).round().max(1.0);
+        let grey = (w * k).max(1.0);
         ctx.ui_set_properties(&format!("{root}.grey"), &format!("width: {grey}px; {}", crop(grey, image)));
         ctx.ui_set_properties(&format!("{root}.veil"), &format!("width: {grey}px;"));
         ctx.ui_set_properties(&format!("{root}.cut"), &format!("x: {}px; color: {}{};", (grey - 6.0).max(0.0), &BAN[..7], hex(if k > 0.0 && k < 1.0 { 1.0 } else { 0.0 })));
@@ -1163,7 +1494,7 @@ pub fn animate_splash(ctx: &mut StableClient<'_>, show: &Show, t: f32) {
     let sweep = -200.0 + 1100.0 * smooth((t - 0.15) / 0.6);
     for (b, (dx, width, _)) in SWEEP.iter().enumerate() {
         let (from, to) = ((sweep + dx).clamp(0.0, w), (sweep + dx + width).clamp(0.0, w));
-        ctx.ui_set_properties(&format!("{root}.w{b}"), &format!("x: {}px; width: {}px;", from.round(), (to - from).round()));
+        ctx.ui_set_properties(&format!("{root}.w{b}"), &format!("x: {}px; width: {}px;", from, to - from));
     }
     paint(ctx, &format!("{root}.flash"), "#ffffff", 0.7 * (1.0 - ease(t / 0.25)));
     paint(ctx, &format!("{root}.frame"), accent, 0.9);
@@ -1172,7 +1503,7 @@ pub fn animate_splash(ctx: &mut StableClient<'_>, show: &Show, t: f32) {
     let out = smooth(close / 0.45);
     let enter = |delay: f32| ease((t - 0.12 - delay) / 0.25) * (1.0 - out);
     let dir = if s == 0 { -1.0 } else { 1.0 };
-    let at = |k: f32| ([28.0, 372.0][s] + dir * 60.0 * (1.0 - k)).round();
+    let at = |k: f32| [28.0, 372.0][s] + dir * 60.0 * (1.0 - k);
     let text = format!("{root}.text");
     ctx.ui_set_visible(&text, t > 0.12 && out < 1.0);
     for b in 0..SHADES {
@@ -1182,13 +1513,18 @@ pub fn animate_splash(ctx: &mut StableClient<'_>, show: &Show, t: f32) {
         let k = enter(delay);
         ctx.ui_set_properties(&format!("{text}.{node}"), &format!("x: {}px; color: {color}{};", at(k), hex(k)));
     }
+    if show.line.is_some() {
+        for n in 0..4 {
+            paint(ctx, &format!("{text}.n{n}"), "#ffffff", enter(0.35 + 0.06 * n as f32));
+        }
+    }
     if ban {
         // Cai do tamanho maior para o final, do lado oposto ao texto.
         let k = enter(0.2);
-        let size = (96.0 + 60.0 * (1.0 - k)).round();
+        let size = 96.0 + 60.0 * (1.0 - k);
         ctx.ui_set_properties(&format!("{text}.mark"), &format!("x: {}px; y: {}px; width: {size}px; height: {size}px; color: {}{};", [720.0, 80.0][s] - size / 2.0, 125.0 - size / 2.0, &BAN[..7], hex(k)));
     }
-    let rule = (180.0 * enter(0.1)).round();
+    let rule = 180.0 * enter(0.1);
     ctx.ui_set_properties(&format!("{text}.rule"), &format!("x: {}px; width: {rule}px;", if s == 0 { 28.0 } else { 772.0 - rule }));
 }
 
@@ -1200,12 +1536,20 @@ pub fn show_splash(ctx: &mut StableClient<'_>, show: &Show, visible: bool) {
 mod tests {
     use super::*;
 
+    /// O visual em uso é um só para todos os testes: quem o troca, ou depende dele, espera a vez.
+    static THEME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    fn alone() -> std::sync::MutexGuard<'static, ()> {
+        THEME.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     #[test]
     fn art_always_covers_the_frame() {
         for face in faces() {
-            let (x, y, w, h) = face_rect(face);
-            assert!(x >= 0.0 && y >= 0.0 && x + w <= 1.0001 && y + h <= 1.0001, "{face:?}");
-            assert!((w * face.aspect - h).abs() < 0.001, "ban esticado: {face:?}");
+            for part in [1.0, CLOSE_UP] {
+                let (x, y, w, h) = face_rect(face, part);
+                assert!(x >= 0.0 && y >= 0.0 && x + w <= 1.0001 && y + h <= 1.0001, "{face:?}");
+                assert!((w * face.aspect - h).abs() < 0.001, "ban esticado: {face:?}");
+            }
             for w in 160..=800 {
                 let w = w as f32;
                 let (x, y, iw, ih) = art_rect(w, face);
@@ -1240,7 +1584,7 @@ mod tests {
             let h = pixels.len() / w;
             let (x, y, iw, ih) = art_rect(CARD_W, face);
             let card = (-x / iw, -y / ih, CARD_W / iw, CARD_H / ih);
-            for ((fx, fy, fw, fh), (ox, oy, dw, dh)) in [(card, (0, 0, 80, 125)), (face_rect(face), (25, 127, 30, 30))] {
+            for ((fx, fy, fw, fh), (ox, oy, dw, dh)) in [(card, (0, 0, 80, 125)), (face_rect(face, 1.0), (25, 127, 30, 30))] {
                 for (px, py) in (0..dh).flat_map(|py| (0..dw).map(move |px| (px, py))) {
                     let at = |f: f32, len: f32, p: usize, d: usize, n: usize| (((f + len * (p as f32 + 0.5) / d as f32) * n as f32) as usize).min(n - 1);
                     let c = pixels[at(fy, fh, py, dh, h) * w + at(fx, fw, px, dw, w)];
@@ -1264,8 +1608,9 @@ mod tests {
 
     #[test]
     fn splash_opens_holds_and_closes() {
+        let _alone = alone();
         for card in [Some(2), None] {
-            let show = Show { side: 0, card, art: String::new() };
+            let show = Show { side: 0, card, art: String::new(), line: None };
             let place = show.place();
             assert_eq!(splash_open(0.0, place), 0.0);
             assert_eq!(splash_open(OPEN + 0.1, place), 1.0);
@@ -1282,7 +1627,11 @@ mod tests {
 
     #[test]
     fn sources_are_well_formed() {
-        let pick = Show { side: 1, card: Some(3), art: "asset/a/b".into() };
+        let _alone = alone();
+        let line = Line { main: ("84.3%".into(), "Fearless PB%"), second: ("31.3%".into(), "Pick"), record: "27W - 15L".into(), win: "64.3%".into() };
+        let pick = Show { side: 1, card: Some(3), art: "asset/a/b".into(), line: Some(line) };
+        let lineup: Lineup = std::array::from_fn(|i| Some(["a", "b"][i % 2].to_string()));
+        let maps = vec![[lineup.clone(), lineup]; SERIES_MAPS];
         let ban = Show { card: None, ..pick.clone() };
         let splash = |show| splash_source(show, "Panda \"x\"", "T1 Faker");
         let mut all = Vec::new();
@@ -1296,7 +1645,8 @@ mod tests {
             }
             assert!(vertical_name("페이커").is_none() && vertical_name("").is_none());
             println!("@@@ {} {:?}", theme::current().id, vertical_name("GUMAYUSI"));
-            all.extend([board_source(), panel_source(), face_source("b_x", 4.0, "asset/a/b"), splash(&pick), splash(&ban), raise(&splash(&ban))]);
+            all.extend([board_source(), panel_source(), face_source("b_x", 4.0, "asset/a/b"), splash(&pick), splash(&ban), raise(&splash(&ban)),
+                series_source(&maps, &|c| (c == "a").then(|| "asset/a/b".to_string()))]);
             // Para a prévia fora do jogo: `cargo test -- --nocapture`.
             println!("@@ {}{}{}\n{}", theme::current().id, if pixel { "+8bit" } else { "" }, if local { "+local" } else { "" }, board_source() + "\n" + &panel_source());
         }
@@ -1320,10 +1670,44 @@ mod tests {
         for side in 0..2 {
             for card in [None, Some(0), Some(2), Some(4)] {
                 for k in 0..=20 {
-                    let (x, w) = Show { side, card, art: String::new() }.frame(k as f32 / 20.0);
+                    let (x, w) = Show { side, card, art: String::new(), line: None }.frame(k as f32 / 20.0);
                     assert!(x >= card_x(side, 0) && x + w <= card_x(side, 0) + ROW_W + 1.0, "{side} {card:?} {k}: {x} {w}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn cards_always_fill_the_row() {
+        let _alone = alone();
+        for t in 0..theme::THEMES.len() {
+            theme::choose(t, false, false);
+            let grow = theme::current().grow();
+            // Abrindo o segundo enquanto o quinto fecha.
+            for k in 0..=50 {
+                let k = k as f32 / 50.0;
+                for open in [[0.0, k, 0.0, 0.0, 1.0 - k], [k, 0.0, 0.0, 0.0, 0.0]] {
+                    let w = widths(&open);
+                    assert!((w.iter().sum::<f32>() - ROW_W).abs() < 0.01);
+                    assert!(w.iter().all(|w| *w >= CARD_W - grow / 4.0 - 1.0 && *w <= CARD_W + grow + 1.0), "{w:?}");
+                    let face = Focus { x: 0.2, y: None, aspect: 0.64 };
+                    assert!(w.iter().all(|w| { let (x, _, iw, _) = art_rect(*w, face); x <= 0.0 && x + iw >= w - 0.01 }));
+                }
+            }
+            assert_eq!(widths(&[0.0; 5]), [CARD_W; 5]);
+        }
+        // A faixa fica entre os cinco bans de cada lado.
+        assert!(series_size(SERIES_MAPS).1 < 1920.0 - 2.0 * strip_w(5));
+    }
+
+    #[test]
+    fn score_stays_between_the_cards() {
+        for n in 1..=SETS {
+            let (first, last) = (set_x(0, 0, n), set_x(0, n - 1, n) + 26.0);
+            assert_eq!((first + last) / 2.0, TAG_X[0]);
+            // 62 px do "Bo5" no meio, quando o cronômetro aparece.
+            assert!(first >= 800.0 && last <= 960.0 - 31.0, "{n}: {first} {last}");
+            assert_eq!(1920.0 - last, set_x(1, 0, n));
         }
     }
 

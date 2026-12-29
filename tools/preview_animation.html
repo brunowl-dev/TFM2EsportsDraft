@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>Prévia do draft</title>
+<style>/*FONTS*/
+body{margin:0;padding:20px;background:#15171c;color:#e8e8e8;font:15px "Segoe UI",sans-serif}
+.bar{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+button,select{font:inherit;padding:6px 12px;background:#2a2e38;color:inherit;border:1px solid #4a5060;border-radius:6px}
+h2{font-size:16px;margin:22px 0 8px}
+#fit{overflow:hidden}
+#scene{position:relative;width:1920px;height:250px;overflow:hidden;background:#0b0d12;transform-origin:0 0}
+.card,.panel{position:absolute;top:0;height:250px;overflow:hidden}
+.card *,.panel *{position:absolute;white-space:nowrap}
+.panel{width:320px}
+.fill{inset:0;background-size:100% 100%}
+.name{bottom:10px;writing-mode:vertical-rl;transform:rotate(180deg);line-height:1.15;font-weight:bold}
+.champ{top:190px;font-size:14px;line-height:22px;color:#ffffffc0}
+.num{width:200px;font-weight:bold}
+.mid{text-align:center;font-weight:bold}
+.set{box-sizing:border-box;width:26px;height:16px;border:2px solid #f4f4f4}
+.list{display:flex;flex-wrap:wrap;gap:18px}
+.list .panel{position:relative}
+p{color:#a8adb8;max-width:900px}
+</style></head><body>
+<div class="bar"><button id="play">Pausar</button><button id="again">Recomeçar</button>
+<label>Velocidade <select id="speed"><option value="1">normal</option><option value="0.5">1/2</option><option value="0.2">1/5</option></select></label>
+<label>Visual <select id="theme"></select></label>
+<label>Times <select id="teams"><option value="choice">cor de cada time</option><option value="league">cores da liga</option><option value="sides">azul e vermelho</option></select></label>
+<label>Placar <select id="score"><option>2-1</option><option>0-0</option><option>1-0</option><option>1-1</option><option>0-2</option></select></label>
+<label>Cor do placar <select id="paint"><option value="0">branco</option><option value="1">cor do time</option><option value="2">azul e vermelho</option></select></label>
+<label><input type="checkbox" id="white"> Logos brancas</label>
+<span id="clock"></span></div>
+<div id="fit"><div id="scene"></div></div>
+<h2>Placar da série: antes e agora</h2>
+<div id="panels" class="list"></div>
+<h2>Fundos do placar: antes e agora</h2>
+<div id="backs" class="list"></div>
+<p>Prévia montada, não é captura do jogo. Os números das escolhas são de exemplo; no jogo, vêm da competição do seu save.
+Não aparecem aqui os bans, a linha do tempo nem a cartinha do jogo no centro.</p>
+<script>
+const D = /*DATA*/null, T = D.now;
+// Lado, cartão e segundo de cada escolha: azul, dois vermelhos, dois azuis.
+const PICKS = [[0, 0, 4], [1, 0, 9.5], [1, 1, 11], [0, 1, 17], [0, 2, 18.5]], LOOP = 25;
+const NUMS = [["31.3%",34,26,42],["Pick rate",21,64,28],["64.3%",18,98,24],["Win rate",16,120,22],["27W - 15L",18,150,24]];
+const SIDE = ["blue", "red"], S = ["b", "r"], EDGE = ["right", "left"], WHITE = "#f4f4f4";
+const $ = id => document.getElementById(id);
+const clamp = t => Math.min(1, Math.max(0, t));
+const ease = t => 1 - (1 - clamp(t)) ** 3, smooth = t => (t = clamp(t), t * t * (3 - 2 * t));
+// Uma imagem branca do mod, pintada de `color`.
+const tinted = (parent, src, color, css = {}) => { const m = `url(${src})`; return el(parent, "fill", {background: color, maskImage: m, maskSize: "100% 100%", ...css}); };
+const px = v => Object.fromEntries(Object.entries(v).map(([k, n]) => [k, typeof n === "number" && k !== "opacity" ? n + "px" : n]));
+const el = (parent, cls, css = {}, text = "") => { const e = document.createElement("div"); e.className = cls; e.textContent = text; Object.assign(e.style, px(css)); parent.append(e); return e; };
+
+const rgb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+const mix = (a, b, k) => "#" + rgb(a).map((v, i) => Math.round(v + (rgb(b)[i] - v) * k).toString(16).padStart(2, "0")).join("");
+const pale = c => rgb(c).every(v => v > 140), soft = c => mix(c, "#000000", pale(c) ? .4 : .15);
+// Luz e sombra das nuvens da LEC.
+const flow = c => { const [r, , b] = rgb(c), warm = r > b + 60; return [mix(c, warm ? "#ffd030" : "#ffffff", .45), mix(c, warm ? "#6a0808" : "#000000", .7)]; };
+// O visual nas cores da opção "Times": as dos times só valem onde a transmissão também as usa.
+function look(id) {
+  const th = D.themes[id] ?? D.flat[id], mode = $("teams").value;
+  if (mode === "league" || (mode === "choice" && !["cblol", "lcs", "lec", "lcp"].includes(id))) return th;
+  const own = {};
+  (mode === "sides" ? D.sides : D.teams.map(x => x.color)).forEach((c, s) => {
+    own[SIDE[s]] = c;
+    own["sep_" + S[s]] = c + th["sep_" + S[s]].slice(7);
+    if (id === "lec") [.4, .5].forEach((k, n) => { own["card_" + S[s] + n] = mix(c, "#000000", pale(c) ? k + .2 : k); });
+  });
+  return {...th, ...own};
+}
+
+function panel(parent, th, id, mode, css = {}, white = $("white").checked, tex = D.tex[id]) {
+  const p = el(parent, "panel", {background: `linear-gradient(${th.panel0},${th.panel1})`, ...css});
+  if (tex) el(p, "fill", {backgroundImage: `url(${tex})`});
+  p.lights = (D.light[id] ?? []).map((src, s) => tinted(p, src, soft(th[SIDE[s]]), {opacity: 0}));
+  const wins = $("score").value.split("-").map(Number), digits = id === "lck", old = mode === "old";
+  D.teams.forEach((team, s) => {
+    const mid = [68, 252][s], color = mode === 1 || old ? team.color : mode === 2 ? D.sides[s] : WHITE;
+    el(p, "", {left: mid - 40, top: 44, width: 80, height: 80, background: `url(${white ? team.white : team.logo}) center/contain no-repeat`});
+    el(p, "mid", {left: mid - 58, top: 136, width: 116, fontSize: 36, lineHeight: "44px", fontFamily: th.title}, team.tag);
+    if (digits) el(p, "mid", {left: mid - 40, top: 178, width: 80, fontSize: 26, lineHeight: "26px", fontFamily: th.title, color}, wins[s]);
+    else for (let i = 0; i < 3; i++) {
+      const won = i < wins[s];
+      if (old) el(p, "", {left: mid - 26 + i * 18, top: 180, width: 16, height: 16, background: won ? color : "#4a4c56"});
+      else el(p, "set", {left: mid - 43 + i * 30, top: 14, ...(won && {background: color, borderColor: color})});
+    }
+  });
+  el(p, "", {left: 128, top: 52, width: 64, height: 64, background: `url(${D.logos[id]}) center/contain no-repeat`});
+  const text = {left: 5, width: 310, fontFamily: th.font, fontWeight: "normal", fontSize: 16};
+  el(p, "mid", {...text, top: old || digits ? 8 : 180, lineHeight: old || digits ? "30px" : "22px"}, "GEN vs T1");
+  el(p, "mid", {...text, top: 148, lineHeight: "20px"}, "Bo5");
+  el(p, "", {left: 30, top: 204, width: 260, height: 1, background: "#ffffff30"});
+  p.step = el(p, "mid", {left: 40, top: 208, width: 240, fontSize: 20, lineHeight: "30px", fontFamily: th.title}, "PICK PHASE");
+  return p;
+}
+
+let cards, open, score, t = 0, last = 0, on = true;
+function build() {
+  const root = $("scene"), th = look($("theme").value);
+  root.replaceChildren();
+  open = [0, 1].map(() => [0, 0, 0, 0, 0]);
+  cards = [0, 1].map(s => [0, 1, 2, 3, 4].map(i => {
+    const card = el(root, "card"), pick = PICKS.findIndex(p => p[0] === s && p[1] === i), c = D.champs[pick], e = {card, pick};
+    const color = th[SIDE[s]], side = [{left: 6}, {right: 7}][s];
+    el(card, "fill", {background: `linear-gradient(${th["card_" + S[s] + 0]},${th["card_" + S[s] + 1]})`});
+    if ($("theme").value === "lec") {
+      // Uma imagem atravessa os cinco cartões.
+      const L = D.lec[s], tint = flow(color), fifth = {maskSize: "500% 100%", maskPosition: `${i * 25}% 0`};
+      tinted(card, L.smoke, tint[1] + "80", fifth);
+      tinted(card, L.fog, tint[0] + "66", fifth);
+      tinted(card, L.fade, th.panel1, {...fifth, opacity: +th.fade});
+    }
+    e.fill = tinted(card, D.vignette, color, {opacity: 0});
+    if (c) {
+      e.art = el(card, "fill", {backgroundImage: `url(${c.src})`, backgroundRepeat: "no-repeat"});
+      e.shade = el(card, "fill", {backgroundImage: `url(${D.shade[s]})`});
+      e.back = el(card, "fill", {backgroundImage: `url(${D.shade[1 - s]})`});
+      e.nums = NUMS.map(([text, size, y, h]) => el(card, "num", {fontFamily: th.font, fontSize: size, top: y, lineHeight: h + "px", textAlign: EDGE[s]}, th.upper === "1" ? text.toUpperCase() : text));
+      e.champ = el(card, "champ", {fontFamily: th.font, left: [44, 10][s]}, c.name);
+      e.flash = el(card, "fill", {background: color});
+      e.scan = el(card, "", {left: 0, width: "100%", height: 3, background: "#fff"});
+      e.lock = el(card, "fill", {boxSizing: "border-box", border: "2px solid " + color});
+    }
+    el(card, "name", {fontFamily: th.font, fontSize: +th.size, ...side}, "JOGADOR " + (i + 1));
+    el(card, "", {[EDGE[s]]: 0, top: 0, width: 1, height: 250, background: th["sep_" + S[s]]});
+    el(card, "", {left: 0, top: 0, width: "100%", height: 4, background: color});
+    return e;
+  }));
+  score = panel(root, th, $("theme").value, +$("paint").value, {left: 800});
+  const list = $("panels");
+  list.replaceChildren();
+  for (const [title, mode, id, white] of [["Antes", "old", , false], ["Agora: branco (padrão)", 0], ["Agora: cor do time", 1], ["Agora: azul e vermelho", 2], ["Logos brancas, placar branco", 0, , true], ["Logos brancas, placar na cor do time", 1, , true], ["LPL: retângulos", 0, "lpl"], ["LCK: número", 0, "lck"]]) {
+    const box = document.createElement("div");
+    box.append(title);
+    list.append(box);
+    panel(box, id ? look(id) : th, id ?? $("theme").value, mode, {marginTop: 6}, white);
+  }
+  const backs = $("backs");
+  backs.replaceChildren();
+  for (const id of ["msi", "lcp", "lck"]) for (const now of [false, true]) {
+    const box = document.createElement("div"), th = {...look(id)};
+    if (id === "msi" && !now) Object.assign(th, {panel0: "#2b2d31", panel1: "#150d0f"});
+    box.append(id.toUpperCase() + (now ? ": agora" : ": antes"));
+    backs.append(box);
+    panel(box, th, id, 0, {marginTop: 6}, undefined, now ? D.tex[id] : D.old_tex[id] ?? null);
+  }
+}
+
+function frame(dt) {
+  // Luz de quem escolhe agora: como `animate_turn`.
+  const turn = PICKS.find(p => p[2] > t), pulse = .5 + .5 * Math.sin(t * 2 * Math.PI / 2.05);
+  cards.forEach((side, s) => side.forEach((e, i) => { e.fill.style.opacity = turn && turn[0] === s && turn[1] === i ? .05 + .8 * pulse : 0; }));
+  score.step.style.color = turn ? look($("theme").value)[SIDE[turn[0]]] : "";
+  score.lights.forEach((l, s) => { l.style.opacity = turn && turn[0] === s ? .7 + .3 * pulse : 0; });
+  for (const s of [0, 1]) {
+    const mine = PICKS.filter(p => p[0] === s), now = mine.filter(p => p[2] <= t).pop(), since = now ? t - now[2] : 0;
+    const wide = now && since >= T.REVEAL && since < D.end ? now[1] : -1;
+    open[s] = open[s].map((o, i) => clamp(o + (i === wide ? dt : -dt) / T.GROW_TIME));
+    const o = open[s].map(smooth), total = o.reduce((a, b) => a + b, 0);
+    let x = [0, 1120][s];
+    cards[s].forEach((e, i) => {
+      const w = 160 + 160 * o[i] - 40 * (total - o[i]);
+      Object.assign(e.card.style, px({left: x, width: w}));
+      x += w;
+      if (!e.art) return;
+      const at = PICKS[e.pick][2], q = t - at, done = q >= 0;
+      for (const n of ["art", "shade", "champ"]) e[n].style.visibility = done ? "" : "hidden";
+      const k = clamp((w - 160) / 640), iw = 409.48 + (800 - 409.48) * k, ih = iw * 696 / 1140;
+      e.art.style.backgroundSize = `${iw}px ${ih}px`;
+      e.art.style.backgroundPosition = `${Math.min(0, Math.max(w - iw, w / 2 - D.champs[e.pick].face * iw))}px ${-(ih - 250) * .08}px`;
+      // Números: entrada, saída e a escolha seguinte do mesmo lado.
+      const next = mine.find(p => p[2] > at)?.[2] ?? Infinity;
+      const out = Math.min(1 - smooth((q - D.end + T.FADE) / T.FADE), t < next ? 1 : clamp(1 - (t - next) / .2));
+      const enter = r => done ? ease((q - T.NUMBERS - T.STAGGER * r) / T.FADE) : 0;
+      e.back.style.opacity = enter(0) * out;
+      e.nums.forEach((n, r) => { n.style.opacity = enter(r) * out; n.style[EDGE[s]] = 12 + T.SLIDE * (1 - enter(r)) + "px"; });
+      const l = q - T.LAND, lit = l >= 0 && l < T.LOCK, m = smooth(l / .4);
+      e.flash.style.opacity = lit ? .5 * (1 - ease(l / .3)) : 0;
+      e.lock.style.opacity = lit ? 1 - smooth((l - .15) / (T.LOCK - .15)) : 0;
+      e.scan.style.opacity = lit ? .8 * (1 - m) : 0; e.scan.style.top = m * 247 + "px";
+    });
+  }
+}
+
+function fit() { const k = $("fit").clientWidth / 1920; $("scene").style.transform = `scale(${k})`; $("fit").style.height = 250 * k + "px"; }
+const reset = () => { t = 0; build(); };
+function step(dt) { t += dt; if (t >= LOOP) reset(); frame(dt); $("clock").textContent = t.toFixed(1) + " s"; }
+for (const id in D.themes) $("theme").add(new Option(D.themes[id].label, id));
+$("theme").value = "lec";
+$("theme").onchange = $("again").onclick = reset;
+$("score").onchange = $("paint").onchange = $("white").onchange = $("teams").onchange = () => { const keep = open; build(); open = keep; frame(0); };
+$("play").onclick = () => { on = !on; $("play").textContent = on ? "Pausar" : "Continuar"; };
+onresize = fit; fit(); reset();
+requestAnimationFrame(function tick(ms) { const dt = Math.min(.05, (ms - last) / 1000) * $("speed").value; last = ms; if (on) step(dt); requestAnimationFrame(tick); });
+</script></body></html>

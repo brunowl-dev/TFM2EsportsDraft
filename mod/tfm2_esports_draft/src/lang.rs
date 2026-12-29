@@ -6,12 +6,13 @@ use crate::theme::{self, PIXEL, PIXEL_SMALL};
 /// Visual e idioma. O seletor repete a lista (`Phase`, em TFM2DraftPicker.cs).
 const LEAGUES: [(&str, &str); 3] = [("lck", "ko"), ("lpl", "zh-hans"), ("cblol", "pt-BR")];
 /// Inglês, coreano, chinês e português. O coreano e o chinês são os termos do próprio jogo.
-const WORDS: [[&str; 4]; 5] = [
+const WORDS: [[&str; 4]; 6] = [
     ["BAN PHASE", "금지 단계", "禁用阶段", "FASE DE BANS"],
     ["PICK PHASE", "선택 단계", "选择阶段", "FASE DE PICKS"],
     ["SWAP PHASE", "스왑 단계", "交换阶段", "FASE DE TROCAS"],
     ["BANNED", "금지", "禁用", "BANIDO"],
     ["SWAP", "스왑", "交换", "TROCA"],
+    ["SERIES BAN", "시리즈 금지", "系列赛禁用", "BANS DA SÉRIE"],
 ];
 
 pub fn of(theme: &str) -> &'static str {

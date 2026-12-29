@@ -34,6 +34,7 @@ const CHECK: Duration = Duration::from_secs(3);
 
 struct Logo {
     color: Option<Rgb>,
+    white: Option<Vec<u8>>,
     png: Vec<u8>,
 }
 
@@ -43,6 +44,7 @@ struct Loaded {
     from: Option<(Option<String>, Option<PathBuf>)>,
     checked: Option<Instant>,
     colors: HashMap<usize, Rgb>,
+    white: HashMap<usize, Vec<u8>>,
 }
 
 static LOADED: Mutex<Option<Loaded>> = Mutex::new(None);
@@ -81,23 +83,26 @@ pub fn watch(ctx: &StableClient<'_>) {
     // O mesmo time em outro arquivo costuma ser só um save novo: as cores valem até ele ser lido.
     if loaded.from.as_ref().map(|f| &f.0) != Some(&from.0) {
         loaded.colors.clear();
+        loaded.white.clear();
     }
     loaded.from = Some(from.clone());
     std::thread::spawn(move || {
         let t0 = Instant::now();
         let Some(path) = &from.1 else { return log_line("logos: nenhum save ou database") };
-        let logos = read(path);
+        let mut logos = read(path);
         if let (Some(logos), false) = (&logos, teams.is_empty()) {
             if let Err(e) = export(&teams, logos) {
                 log_line(&format!("logos: lista de times: {e}"));
             }
         }
+        let white = logos.iter_mut().flatten().filter_map(|(id, l)| Some((*id, l.white.take()?))).collect();
         let colors: Option<HashMap<_, _>> = logos.map(|l| l.into_iter().filter_map(|(id, l)| Some((id, l.color?))).collect());
         log_line(&format!("logos: {:?} de {:?} em {} ms", colors.as_ref().map(HashMap::len), path.file_name(), t0.elapsed().as_millis()));
         if let (Some(colors), Some(loaded)) = (colors, lock(&LOADED).as_mut()) {
             // O jogador pode ter trocado de save durante a leitura.
             if loaded.from == Some(from) {
                 loaded.colors = colors;
+                loaded.white = white;
             }
         }
     });
@@ -258,8 +263,10 @@ fn logos(mut body: impl Read, own: Option<&[u8]>) -> Option<HashMap<usize, Logo>
         let mut png = vec![0; number(&mut body).filter(|n| *n < 1 << 26)?];
         body.read_exact(&mut png).ok()?;
         own_found |= own.is_some_and(|o| o.starts_with(&png));
-        let color = decode(&png).and_then(|(_, px)| main_color(&px));
-        found.insert(id, Logo { color, png });
+        let pixels = decode(&png);
+        let color = pixels.as_ref().and_then(|(_, px)| main_color(px));
+        let white = pixels.map(|(w, px)| whiten(w, &px));
+        found.insert(id, Logo { color, white, png });
     }
     own_found.then_some(found)
 }
@@ -278,6 +285,82 @@ pub fn decode(data: &[u8]) -> Option<(usize, Vec<[u8; 4]>)> {
         _ => return None,
     };
     Some((info.width as usize, pixels))
+}
+
+/// Lado da logo no placar, em pixels da tela.
+pub const SIDE: usize = 80;
+
+/// Opacidade do branco em cada pixel do quadro de `SIDE`, linha a linha. None = logo ainda não lida.
+pub fn white(logo: &str) -> Option<Vec<u8>> {
+    lock(&LOADED).as_ref()?.white.get(&number_of(logo)?).cloned()
+}
+
+/// A logo só em branco. Pintar tudo faria de um escudo um borrão: a parte escura vira transparência.
+fn whiten(w: usize, px: &[[u8; 4]]) -> Vec<u8> {
+    if w == 0 || px.is_empty() {
+        return vec![0; SIDE * SIDE];
+    }
+    let h = px.len() / w;
+    let k = w.max(h) as f32 / SIDE as f32;
+    // Pixels da imagem embaixo do pixel `d` da tela, com a imagem no meio do quadro.
+    let span = |d: usize, len: usize| {
+        let from = d as f32 * k - (w.max(h) - len) as f32 / 2.0;
+        // Folga para o arredondamento: um pixel a mais borraria a borda.
+        let [a, b] = [(from + 0.001).floor(), (from + k - 0.001).ceil()].map(|v| (v.max(0.0) as usize).min(len));
+        a..b
+    };
+    // Opacidade e brilho médios (0 a 1). None = fora da imagem.
+    let cells: Vec<Option<(f32, f32)>> = (0..SIDE * SIDE)
+        .map(|i| {
+            let (xs, ys) = (span(i % SIDE, w), span(i / SIDE, h));
+            let n = (xs.len() * ys.len()) as f32;
+            let (mut alpha, mut light) = (0.0, 0.0);
+            for [r, g, b, a] in ys.flat_map(|y| xs.clone().map(move |x| px[y * w + x])) {
+                let a = a as f32 / 255.0;
+                alpha += a;
+                light += a * (0.299 * r as f32 + 0.587 * g as f32 + 0.114 * b as f32) / 255.0;
+            }
+            (n > 0.0).then(|| (alpha / n, if alpha > 0.0 { light / alpha } else { 0.0 }))
+        })
+        .collect();
+    let cut = contrast(cells.iter().flatten().filter(|c| c.0 > 0.8).map(|c| c.1));
+    let kept = |(a, l): (f32, f32)| a * cut.map_or(1.0, |cut| ((l - cut + 0.08) / 0.16).clamp(0.0, 1.0));
+    let mut out: Vec<Option<f32>> = cells.iter().map(|c| c.map(kept)).collect();
+    // Imagem com fundo: um quadrado branco com o desenho vazado. O contrário, a não ser que não sobre nada.
+    let inside: Vec<usize> = (0..out.len()).filter(|&i| out[i].is_some()).collect();
+    let (first, last) = (inside.first().copied().unwrap_or(0), inside.last().copied().unwrap_or(0));
+    let corners = [first, first / SIDE * SIDE + last % SIDE, last / SIDE * SIDE + first % SIDE, last];
+    let left: f32 = out.iter().flatten().map(|v| 1.0 - v).sum();
+    if corners.iter().all(|&i| out[i].is_some_and(|v| v > 0.9)) && left > inside.len() as f32 * 0.02 {
+        out.iter_mut().flatten().for_each(|v| *v = 1.0 - *v);
+    }
+    // Poucos tons: menos retângulos para o jogo desenhar.
+    out.into_iter().map(|v| ((v.unwrap_or(0.0) * 4.0).round() * 63.75) as u8).collect()
+}
+
+/// Brilho que melhor separa o claro do escuro (Otsu). None = a logo não tem os dois.
+fn contrast(lights: impl Iterator<Item = f32>) -> Option<f32> {
+    const N: usize = 64;
+    let mut bins = [0f32; N];
+    lights.for_each(|l| bins[((l * N as f32) as usize).min(N - 1)] += 1.0);
+    let total: f32 = bins.iter().sum();
+    let sum: f32 = bins.iter().enumerate().map(|(i, n)| i as f32 * n).sum();
+    let (mut n, mut s, mut best) = (0.0, 0.0, (0.0, None));
+    for (i, bin) in bins.iter().enumerate() {
+        n += bin;
+        s += i as f32 * bin;
+        if n == 0.0 || n >= total {
+            continue;
+        }
+        let (dark, light) = (s / n, (sum - s) / (total - n));
+        let gap = light - dark;
+        let score = n * (total - n) * gap * gap;
+        if score > best.0 {
+            let split = gap > 0.25 * N as f32 && (0.05..0.9).contains(&(n / total));
+            best = (score, split.then_some((dark + light + 1.0) / 2.0 / N as f32));
+        }
+    }
+    best.1
 }
 
 fn hsv(c: Rgb) -> (f32, f32, f32) {
@@ -372,6 +455,53 @@ mod tests {
         assert_eq!(main_color(&logo(1, [255, 0, 0])), Some(WHITE));
         assert_eq!(main_color(&logo(40, [90, 90, 95])), Some(WHITE));
         assert_eq!(main_color(&[]), None);
+    }
+
+    #[test]
+    fn white_logos_keep_the_drawing() {
+        // 160x160: o desenho no quadrado do meio, o resto na outra cor.
+        let logo = |around: [u8; 4], middle: [u8; 4]| {
+            let inside = |i: usize| (40..120).contains(&(i % 160)) && (40..120).contains(&(i / 160));
+            let out = whiten(160, &(0..160 * 160).map(|i| if inside(i) { middle } else { around }).collect::<Vec<_>>());
+            (out[0], out[SIDE * SIDE / 2 + SIDE / 2])
+        };
+        let (none, black, navy, red, white) = ([0; 4], [0, 0, 0, 255], [10, 20, 60, 255], [230, 20, 30, 255], [255; 4]);
+        for middle in [black, red, white] {
+            assert_eq!(logo(none, middle), (0, 255));
+        }
+        // Com fundo, claro ou escuro, fica só o desenho.
+        for (around, middle) in [(white, navy), (navy, white), (red, none)] {
+            assert_eq!(logo(around, middle), (0, 255));
+        }
+        // Tudo de uma cor só: não pode sumir.
+        assert_eq!(logo(red, red), (255, 255));
+        // Deitada: no meio do quadro. Menor que ele: aumentada.
+        let wide = whiten(200, &vec![white; 200 * 100]);
+        assert_eq!((wide[0], wide[SIDE * SIDE / 2], wide[SIDE * SIDE - 1]), (0, 255, 0));
+        assert!(whiten(7, &[white; 49]).iter().all(|&v| v == 255));
+        assert_eq!(whiten(0, &[]).len(), SIDE * SIDE);
+    }
+
+    /// Para conferir a olho, em um PPM: LOGOS=<pasta> cargo test white_sheet -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn white_sheet() {
+        let mut files: Vec<_> = std::fs::read_dir(std::env::var("LOGOS").unwrap()).unwrap().map(|f| f.unwrap().path()).collect();
+        files.sort();
+        let (w, h) = (16 * SIDE, files.len().div_ceil(16) * SIDE);
+        let mut img = [20, 24, 40].repeat(w * h);
+        for (n, f) in files.iter().enumerate() {
+            let (iw, px) = decode(&std::fs::read(f).unwrap()).unwrap();
+            let white = whiten(iw, &px);
+            println!("{:?} {}", f.file_name().unwrap(), crate::board::white_source(&white).matches(":color").count());
+            for (i, a) in white.into_iter().enumerate() {
+                let at = ((n / 16 * SIDE + i / SIDE) * w + n % 16 * SIDE + i % SIDE) * 3;
+                img[at..at + 3].iter_mut().for_each(|c| *c += ((255 - *c) as f32 * a as f32 / 255.0) as u8);
+            }
+        }
+        let mut out = format!("P6 {w} {h} 255\n").into_bytes();
+        out.extend(img);
+        std::fs::write(std::env::temp_dir().join("tfm2_white.ppm"), out).unwrap();
     }
 
     #[test]

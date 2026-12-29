@@ -104,7 +104,7 @@ fn compose(look: &Look) -> [BTreeMap<(i32, i32), u32>; 2] {
 }
 
 /// Junta pixels iguais em retângulos (x, y, largura, altura, cor): menos nós para o jogo desenhar.
-fn rects(pixels: &BTreeMap<(i32, i32), u32>) -> Vec<(i32, i32, i32, i32, u32)> {
+pub fn rects(pixels: &BTreeMap<(i32, i32), u32>) -> Vec<(i32, i32, i32, i32, u32)> {
     let mut left = pixels.clone();
     let mut out = Vec::new();
     while let Some((&(y, x), &color)) = left.iter().next() {
